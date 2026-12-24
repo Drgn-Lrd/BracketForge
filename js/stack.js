@@ -6,7 +6,7 @@
  * its ports, antennas and vents.
  */
 import { place } from './layout.js';
-import { buildBracket, DEFAULTS } from './bracket.js';
+import { buildBracket, DEFAULTS, CLIP_GAP } from './bracket.js';
 
 /** @typedef {import('./devices.js').Device} Device */
 /** @typedef {import('./devices.js').Face} Face */
@@ -43,7 +43,8 @@ import { buildBracket, DEFAULTS } from './bracket.js';
  * @property {AssemblyPart[]} parts
  * @property {Placed[]} placed devices in wall coordinates, for the preview
  * @property {any} base the wall bracket's build result
- * @property {number[][]} posts [x, y] of each post
+ * @property {number[][]} posts [x, y] of each post (bigger second levels only)
+ * @property {any[]} [clips] snap clips holding the second level, when it fits across the first bracket
  * @property {string[]} notes
  * @property {number[]} min bounds of everything on the wall
  * @property {number[]} max
@@ -88,6 +89,87 @@ export function buildAssembly(wasm, base, top, options = {}) {
   } else {
     const side = Math.max(...top.patterns) + 24;
     T = [cxA + top.dx - side / 2, cyA + top.dy - side / 2, cxA + top.dx + side / 2, cyA + top.dy + side / 2];
+  }
+
+  // When the second level fits across the first bracket in one direction, it snaps onto
+  // thin clips that rise beside the bracket's walls: no posts, no screws, and the wall
+  // screws stay under the first device.
+  const inX = T[0] >= ox0 - 0.01 && T[2] <= ox1 + 0.01;
+  const inY = T[1] >= oy0 - 0.01 && T[3] <= oy1 + 0.01;
+  if (inX || inY) {
+    const zr = first.max[2] + 0.2; // the top part rests on the walls
+    const plateTop = zr + tpTop;
+    const clipW = 12;
+    const m2 = o.margin + clipW / 2 + 1;
+    /** @param {'left'|'right'|'down'|'up'} side @param {number} a @param {boolean} [overVents] */
+    const clear = (side, a, overVents = false) =>
+      !P0.zones.some((z) => z.side === side && !(overVents && z.kind === 'vent') && (side === 'left' || side === 'right' ? a > z.min[1] - m2 && a < z.max[1] + m2 : a > z.min[0] - m2 && a < z.max[0] + m2));
+    /** @param {'left'|'right'|'down'|'up'} side @param {boolean} [overVents] */
+    const placeOn = (side, overVents = false) => {
+      const vert = side === 'left' || side === 'right';
+      const lo = (vert ? oy0 : ox0) + clipW / 2 + 3, hi = (vert ? oy1 : ox1) - clipW / 2 - 3;
+      const out = [];
+      for (const [want, dir] of [[lo + (hi - lo) * 0.12, 1], [hi - (hi - lo) * 0.12, -1]]) {
+        const a = slide(want, lo, hi, (v) => clear(side, v, overVents), dir);
+        if (a !== null && !out.some((b) => Math.abs(b - a) < clipW + 4)) out.push(a);
+      }
+      return out.map((a) => ({ side, a, w: clipW, plateTop }));
+    };
+    /** @param {boolean} overVents */
+    const pick = (overVents) => {
+      let c = inX ? [...placeOn('left', overVents), ...placeOn('right', overVents)] : [];
+      const sd = new Set(c.map((x) => x.side));
+      if (inY && !(sd.has('left') && sd.has('right'))) c = [...placeOn('down', overVents), ...placeOn('up', overVents)];
+      return c;
+    };
+    const paired = (/** @type {{ side: string }[]} */ c) => {
+      const sd = new Set(c.map((x) => x.side));
+      return (sd.has('left') && sd.has('right')) || (sd.has('down') && sd.has('up'));
+    };
+    let clips = pick(false);
+    if (!paired(clips)) {
+      clips = pick(true);
+      if (paired(clips)) notes.push('The clips stand over a little of the first device’s vents, since every other spot on those sides is ports.');
+    }
+    const sides = new Set(clips.map((c) => c.side));
+    const opposite = paired(clips);
+    if (opposite) {
+      const withClips = buildBracket(wasm, P0, { ...o, clips });
+      const g = CLIP_GAP - 0.2;
+      const xs = sides.has('left') ? [ox0 - g, ox1 + g] : [Math.min(T[0], ox0), Math.max(T[2], ox1)];
+      const ys = sides.has('down') ? [oy0 - g, oy1 + g] : [Math.min(T[1], oy0), Math.max(T[3], oy1)];
+      const plateRect = [xs[0], ys[0], xs[1], ys[1]];
+      const windows = P0.zones
+        .filter((z) => z.side === 'out')
+        .map((z) => [z.min[0] - o.margin, z.min[1] - o.margin, z.max[0] + o.margin, z.max[1] + o.margin]);
+      const placed = [P0];
+      /** @type {AssemblyPart} */
+      let topPart;
+      if (top.kind === 'device' && PB) {
+        const PBl = place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: tpTop, x: cxA + top.dx, y: cyA + top.dy });
+        const r = buildBracket(wasm, PBl, { ...o, screws: 'none', plateRect, windows });
+        topPart = { name: `${top.device.name.replace(/ \(edited\)$/, '')} top cradle`, positions: r.positions, indices: r.indices, lift: zr };
+        placed.push(place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: zr + tpTop, x: cxA + top.dx, y: cyA + top.dy }));
+        notes.push(...r.notes.map((n) => 'Top: ' + n));
+      } else {
+        const vt = /** @type {TopVesa} */ (top);
+        topPart = { ...vesaPlate(wasm, plateRect, vt.patterns, [cxA + vt.dx, cyA + vt.dy], [], windows), name: `VESA ${vt.patterns.join(' and ')} plate`, lift: zr };
+        notes.push('The VESA plate takes M4 screws; drop an M4 nut into each pocket on the back before it goes on.');
+      }
+      notes.splice(0, first.notes.length, ...withClips.notes);
+      notes.push(`Print the top as its own part. It presses straight onto the wall bracket and the ${clips.length} clips snap over its edges, so it needs no screws. Put the first device in before the top goes on.`);
+      const tz = boundsZ(topPart.positions);
+      return {
+        parts: [{ name: name0, positions: withClips.positions, indices: withClips.indices, lift: 0 }, topPart],
+        placed,
+        base: withClips,
+        posts: [],
+        clips,
+        notes,
+        min: [Math.min(withClips.min[0], plateRect[0]), Math.min(withClips.min[1], plateRect[1]), 0],
+        max: [Math.max(withClips.max[0], plateRect[2]), Math.max(withClips.max[1], plateRect[3]), zr + tz],
+      };
+    }
   }
 
   // posts: just outside the first bracket's walls, clear of its openings and screws
@@ -171,6 +253,7 @@ export function buildAssembly(wasm, base, top, options = {}) {
     topPart = { ...vesaPlate(wasm, plateRect, vt.patterns, [cxA + vt.dx, cyA + vt.dy], posts.map(([x, y]) => ({ x, y, d: 3.4, head: 6.6 })), windows), name: `VESA ${vt.patterns.join(' and ')} plate`, lift: zb };
     notes.push(`The VESA plate takes M4 screws; drop an M4 nut into each pocket on the back before you screw it to the posts.`);
   }
+  notes.push('The second level is wider than the first bracket both ways, so it stands on posts. Shift it or pick a smaller device to use clips instead.');
   notes.push(`Print the top as its own part. It fastens to the ${posts.length} posts with M3 × 12 mm or #4 × 1/2 in self-tapping screws.`);
   if (P0.faceOn.out === 'top' && P0.zones.some((z) => z.kind === 'antenna')) notes.push('The first device’s antennas swing out from the wall when raised, and the top part is in their way.');
 

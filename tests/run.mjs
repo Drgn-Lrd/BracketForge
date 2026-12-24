@@ -100,7 +100,7 @@ for (const [baseId, topId, hold] of [['ugreen-cm953', 'glinet-slate7', 'wrap'], 
   test(`stack ${baseId} + ${topId} ${hold}`, () => {
     const A = byId(baseId), B = byId(topId);
     const asm = buildAssembly(wasm, { device: A, wallFace: A.wallFace, downFace: A.downFace }, { kind: 'device', device: B, wallFace: B.wallFace, downFace: B.downFace, dx: 0, dy: 0 }, { hold });
-    assert(asm.parts.length === 2 && asm.posts.length === 4, 'parts or posts missing');
+    assert(asm.parts.length === 2 && (asm.posts.length === 4 || (asm.clips?.length ?? 0) >= 2), 'parts, posts or clips missing');
     const [PA, PB] = asm.placed;
     const base = asm.parts[0], top = lifted(asm.parts[1]);
     corridorsClear(base, PA);
@@ -110,14 +110,33 @@ for (const [baseId, topId, hold] of [['ugreen-cm953', 'glinet-slate7', 'wrap'], 
     assert(inA < 0.5, 'something inside the first device: ' + inA.toFixed(2));
     const inB = materialIn(top, PB.min.map((v) => v + 0.05), PB.max.map((v) => v - 0.05)) + materialIn(base, PB.min.map((v) => v + 0.05), PB.max.map((v) => v - 0.05));
     assert(inB < 0.5, 'something inside the second device: ' + inB.toFixed(2));
+    // clips: the top plate is held between the wall tops and the hooks, and nothing overlaps it
+    if (asm.clips?.length) {
+      const { Manifold, Mesh } = wasm;
+      const mk = (r) => { const me = new Mesh({ numProp: 3, vertProperties: r.positions, triVerts: r.indices }); me.merge(); return new Manifold(me); };
+      const a = mk(base), b = mk(top), i = a.intersect(b);
+      const ov = i.volume(); a.delete(); b.delete(); i.delete();
+      assert(ov < 0.5, 'wall bracket and top part overlap: ' + ov.toFixed(2));
+      const lift = asm.parts[1].lift;
+      const under = materialIn(base, [PA.min[0] - 5, PA.min[1] - 5, lift - 0.5], [PA.max[0] + 5, PA.max[1] + 5, lift]);
+      assert(under > 1, 'the top part has nothing to rest on');
+      for (const c of asm.clips) {
+        const vert = c.side === 'left' || c.side === 'right';
+        const hookZ = [c.plateTop + 0.2, c.plateTop + 1.5];
+        const box = vert ? [[(c.side === 'left' ? -1000 : 0), c.a - 3, hookZ[0]], [(c.side === 'left' ? 0 : 1000), c.a + 3, hookZ[1]]] : [[c.a - 3, (c.side === 'down' ? -1000 : 0), hookZ[0]], [c.a + 3, (c.side === 'down' ? 0 : 1000), hookZ[1]]];
+        assert(materialIn(base, box[0], box[1]) > 1, 'clip hook missing on the ' + c.side);
+      }
+    }
     // the top part rests on the posts: post tops touch its underside
     for (const [x, y] of asm.posts) {
       const under = materialIn(base, [x - 2, y - 2, asm.parts[1].lift - 1], [x + 2, y + 2, asm.parts[1].lift]);
       const over = materialIn(top, [x - 4, y - 4, asm.parts[1].lift], [x + 4, y + 4, asm.parts[1].lift + 1]);
       assert(under > 1 && over > 1, `post at ${x.toFixed(0)},${y.toFixed(0)} doesn't meet the top`);
     }
-    const tb = materialIn(base, [-500, -500, asm.parts[1].lift + 0.01], [500, 500, 500]);
-    assert(tb < 0.5, 'wall bracket pokes into the top part');
+    if (!asm.clips?.length) {
+      const tb = materialIn(base, [-500, -500, asm.parts[1].lift + 0.01], [500, 500, 500]);
+      assert(tb < 0.5, 'wall bracket pokes into the top part');
+    }
   });
 }
 test('stack GS308 + VESA 75/100 plate', () => {

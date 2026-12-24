@@ -257,7 +257,7 @@ function fillTop() {
 const screwSel = /** @type {HTMLSelectElement} */ ($('screw'));
 for (const [k, s] of Object.entries(SCREWS)) screwSel.add(new Option(s.label, k));
 screwSel.addEventListener('change', () => { state.screw = screwSel.value; schedule(); });
-for (const el of document.querySelectorAll('input[name=screws], input[name=hold], #ear-axis')) el.addEventListener('change', schedule);
+for (const el of document.querySelectorAll('input[name=screws], input[name=hold], #ear-axis, #vent-windows')) el.addEventListener('change', schedule);
 const sliders = /** @type {const} */ (['fit', 'wall', 'plate', 'lip', 'snap', 'margin']);
 for (const id of sliders) {
   const inp = /** @type {HTMLInputElement} */ ($(id));
@@ -277,6 +277,7 @@ function options() {
     earAxis: /** @type {any} */ (/** @type {HTMLSelectElement} */ ($('ear-axis')).value),
     fit: num('fit'), wall: num('wall'), plate: num('plate'), lip: num('lip'), snap: num('snap'), margin: num('margin'),
     screwD: sc.screwD, headD: sc.headD,
+    ventWindows: /** @type {HTMLInputElement} */ ($('vent-windows')).checked,
   };
 }
 

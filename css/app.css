@@ -71,3 +71,5 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
   .layout { grid-template-columns: 1fr; }
   .stage { min-height: 60vh; order: -1; }
 }
+.form label.check { display: flex; align-items: center; gap: .45rem; color: var(--text); font-size: .9rem; }
+.form label.check input { accent-color: var(--accent); }

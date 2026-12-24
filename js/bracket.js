@@ -15,7 +15,7 @@
  * @typedef {object} BracketOptions
  * @property {'hidden'|'outside'|'plate'|'none'} screws where the screws go
  * @property {'wrap'|'snap'} hold full wrap (slide in from the top) or snap in
- * @property {'auto'|'x'|'y'} earAxis which sides get ears or the extended plate
+ * @property {'auto'|'top'|'x'|'y'} earAxis where ears or the extended plate go: top (default), top and bottom (y), or left and right (x)
  * @property {number} fit gap around the device, each side
  * @property {number} wall wall thickness
  * @property {number} plate plate thickness
@@ -29,7 +29,10 @@
  * @property {{ x: number, y: number, size: number, top: number }[]} [posts] columns from the plate up to `top`,
  *   each with a pilot hole in its top for an M3 or #4 screw
  * @property {number[][]} [topHoles] countersunk M3 holes through the plate, from the device side
+ * @property {boolean} [ventWindows] open the plate under vents on the face against the wall (default true)
  * @property {number[][]} [windows] extra openings through the plate [x0, y0, x1, y1]
+ * @property {{ side: 'left'|'right'|'down'|'up', a: number, w: number, plateTop: number }[]} [clips]
+ *   flexing arms just outside the walls that hook over the edge of a stacked part's plate
  */
 
 /** @type {BracketOptions} */
@@ -56,6 +59,8 @@ export const SCREWS = {
 };
 
 const SEG = 48;
+/** Gap between a wall and a clip arm standing just outside it. */
+export const CLIP_GAP = 0.6;
 const EPS = 0.01;
 
 /**
@@ -116,59 +121,68 @@ export function buildBracket(wasm, placed, options = {}) {
     const lenX = cx1 - cx0, lenY = cy1 - cy0;
     const fracX = (blocked.left + blocked.right) / (2 * lenY); // share of the left and right sides that's open
     const fracY = (blocked.down + blocked.up) / (2 * lenX);
-    const earAxis = o.earAxis === 'auto' ? (fracX <= fracY ? 'x' : 'y') : o.earAxis;
+    // Ears and the extended plate go along the top by default, where they stay clear of
+    // cables that hang down; 'y' is top and bottom, 'x' is left and right.
+    void fracX; void fracY;
+    const earAxis = o.earAxis === 'auto' || o.earAxis === 'top' ? 'top' : o.earAxis;
+    /** @type {number[]} */
+    const ySides = earAxis === 'top' ? [1] : [-1, 1];
 
     // ---- plate outline
     let px0 = ox0, px1 = ox1, py0 = oy0, py1 = oy1;
     if (o.plateRect) [px0, py0, px1, py1] = o.plateRect;
     else if (o.screws === 'plate') {
-      if (earAxis === 'x') { px0 -= o.extend; px1 += o.extend; } else { py0 -= o.extend; py1 += o.extend; }
+      // a full-width strip past the walls (the whole plate is one piece with the bracket)
+      if (earAxis === 'x') { px0 -= o.extend; px1 += o.extend; }
+      else { if (ySides.includes(-1)) py0 -= o.extend; py1 += o.extend; }
     }
     /** @type {any[]} */
     const solids = [];
-    solids.push(rbox(px0, py0, px1, py1, 0, o.plate, o.screws === 'plate' ? 6 : 3));
+    solids.push(rbox(px0, py0, px1, py1, 0, o.plate, o.screws === 'plate' ? 5 : 3));
 
-    // ---- ears
-    /** @type {number[][]} */
+    // ---- ears: small round tabs flat on the wall, near the corners
+    /** @type {number[][]} [x, y, slot length along the edge] */
     const holes = [];
-    const earLen = Math.max(14, o.headD + 7);
-    const earW = Math.max(20, o.headD + 12);
+    const earLen = Math.max(12, o.headD / 2 + 8);
+    const earW = Math.max(16, o.headD + 7);
     if (o.screws === 'outside') {
-      const along = earAxis === 'x' ? lenY : lenX;
-      const count = along > 110 ? 2 : 1;
-      for (const sgn of [-1, 1]) {
-        for (let i = 0; i < count; i++) {
-          const t = count === 1 ? 0 : (i === 0 ? -1 : 1) * (along / 2 - earW / 2 - 4);
-          if (earAxis === 'x') {
-            const xe = sgn < 0 ? ox0 : ox1;
-            const xa = sgn < 0 ? xe - earLen : xe - 5, xb = sgn < 0 ? xe + 5 : xe + earLen;
-            const yc = (cy0 + cy1) / 2 + t;
+      if (earAxis === 'x') {
+        for (const sgn of [-1, 1]) {
+          const xe = sgn < 0 ? ox0 : ox1;
+          for (const yc of lenY > 70 ? [oy0 + earW / 2 + 2, oy1 - earW / 2 - 2] : [(oy0 + oy1) / 2]) {
+            const xa = sgn < 0 ? xe - earLen : xe - 4, xb = sgn < 0 ? xe + 4 : xe + earLen;
             solids.push(rbox(xa, yc - earW / 2, xb, yc + earW / 2, 0, o.plate, earW / 2 - 0.5));
-            holes.push([xe + sgn * (earLen / 2 + 0.5), yc]);
-          } else {
-            const ye = sgn < 0 ? oy0 : oy1;
-            const ya = sgn < 0 ? ye - earLen : ye - 5, yb = sgn < 0 ? ye + 5 : ye + earLen;
-            const xc = (cx0 + cx1) / 2 + t;
+            holes.push([xe + sgn * (earLen - earW / 2), yc]);
+          }
+        }
+      } else {
+        for (const sgn of ySides) {
+          const ye = sgn < 0 ? oy0 : oy1;
+          for (const xc of lenX > 70 ? [ox0 + earW / 2 + 2, ox1 - earW / 2 - 2] : [(ox0 + ox1) / 2]) {
+            const ya = sgn < 0 ? ye - earLen : ye - 4, yb = sgn < 0 ? ye + 4 : ye + earLen;
             solids.push(rbox(xc - earW / 2, ya, xc + earW / 2, yb, 0, o.plate, earW / 2 - 0.5));
-            holes.push([xc, ye + sgn * (earLen / 2 + 0.5)]);
+            holes.push([xc, ye + sgn * (earLen - earW / 2)]);
           }
         }
       }
     }
-    if (o.screws === 'plate') {
-      for (const sgn of [-1, 1]) {
-        if (earAxis === 'x') {
-          const x = sgn < 0 ? px0 + o.headD / 2 + 4 : px1 - o.headD / 2 - 4;
-          for (const f of [0.22, 0.78]) holes.push([x, py0 + (py1 - py0) * f]);
-        } else {
-          const y = sgn < 0 ? py0 + o.headD / 2 + 4 : py1 - o.headD / 2 - 4;
-          for (const f of [0.22, 0.78]) holes.push([px0 + (px1 - px0) * f, y]);
+    if (o.screws === 'plate' && !o.plateRect) {
+      // slotted holes along the middle of each strip, so the bracket can be leveled
+      const slot = 6;
+      if (earAxis === 'x') {
+        for (const x of [(px0 + ox0) / 2, (px1 + ox1) / 2]) {
+          for (const y of lenY > 80 ? [oy0 + (oy1 - oy0) * 0.25, oy0 + (oy1 - oy0) * 0.75] : [(oy0 + oy1) / 2]) holes.push([x, y, 0]);
+        }
+      } else {
+        for (const sgn of ySides) {
+          const y = sgn < 0 ? (py0 + oy0) / 2 : (py1 + oy1) / 2;
+          for (const x of lenX > 80 ? [ox0 + (ox1 - ox0) * 0.25, ox0 + (ox1 - ox0) * 0.75] : [(ox0 + ox1) / 2]) holes.push([x, y, slot]);
         }
       }
     }
 
     // ---- plate windows for vents on the wall face
-    const windows = P.zones.filter((z) => z.side === 'wall');
+    const windows = o.ventWindows === false ? [] : P.zones.filter((z) => z.side === 'wall');
     const inWindow = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ pad) =>
       windows.some((w) => x > w.min[0] - pad && x < w.max[0] + pad && y > w.min[1] - pad && y < w.max[1] + pad);
 
@@ -300,17 +314,21 @@ export function buildBracket(wasm, placed, options = {}) {
       else if (z.side === 'down') cut.push(box([z.min[0] - m, oy0 - 1, o.plate], [z.max[0] + m, cy0 + o.lip + 1, top]));
       else if (z.side === 'up') cut.push(box([z.min[0] - m, cy1 - o.lip - 1, o.plate], [z.max[0] + m, oy1 + 1, top]));
       else if (z.side === 'out') cut.push(box([Math.max(z.min[0] - m, cx0), Math.max(z.min[1] - m, cy0), zt - EPS], [Math.min(z.max[0] + m, cx1), Math.min(z.max[1] + m, cy1), top]));
-      else if (z.side === 'wall') cut.push(box([z.min[0], z.min[1], -1], [z.max[0], z.max[1], o.plate + 1]));
+      else if (z.side === 'wall') { if (o.ventWindows !== false) cut.push(box([z.min[0], z.min[1], -1], [z.max[0], z.max[1], o.plate + 1])); }
       open.add(z.side);
     }
 
     // ---- screw holes (countersunk from the side the screw goes in)
-    for (const [x, y] of holes) {
-      cut.push(keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, SEG).translate([x, y, -1])));
+    for (const [x, y, slot = 0] of holes) {
+      // a slot is the hull of the same hole at both ends
+      const at = slot > 0 ? [[x - slot / 2, y], [x + slot / 2, y]] : [[x, y]];
+      /** @param {(cx: number, cy: number) => any} make */
+      const shape = (make) => (at.length === 1 ? make(at[0][0], at[0][1]) : keep(Manifold.hull(at.map(([cx, cy]) => make(cx, cy)))));
+      cut.push(shape((cx, cy) => keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, SEG).translate([cx, cy, -1]))));
       if (o.headD > 0) {
         const depth = (o.headD - o.screwD) / 2;
-        cut.push(keep(Manifold.cylinder(depth + EPS, o.screwD / 2, o.headD / 2, SEG).translate([x, y, o.plate - depth])));
-        cut.push(keep(Manifold.cylinder(lipTop + 1, o.headD / 2, o.headD / 2, SEG).translate([x, y, o.plate])));
+        cut.push(shape((cx, cy) => keep(Manifold.cylinder(depth + EPS, o.screwD / 2, o.headD / 2, SEG).translate([cx, cy, o.plate - depth]))));
+        cut.push(shape((cx, cy) => keep(Manifold.cylinder(lipTop + 1, o.headD / 2, o.headD / 2, SEG).translate([cx, cy, o.plate]))));
       }
     }
 
@@ -343,6 +361,37 @@ export function buildBracket(wasm, placed, options = {}) {
       part = keep(Manifold.union([part, ...cols]));
       const pilots = o.posts.map((q) => keep(Manifold.cylinder(15, 1.3, 1.3, SEG).translate([q.x, q.y, q.top - 14])));
       part = keep(part.subtract(keep(Manifold.union(pilots))));
+    }
+
+    // ---- clips for a stacked part: thin arms rising from the plate just outside the walls,
+    // free to flex, each with a hook that snaps over the top part's plate
+    if (o.clips?.length) {
+      const arms = [];
+      const t = 2.4, gap = CLIP_GAP, s = o.snap;
+      for (const c of o.clips) {
+        const vert = c.side === 'left' || c.side === 'right';
+        const e = c.side === 'left' ? ox0 : c.side === 'right' ? ox1 : c.side === 'down' ? oy0 : oy1;
+        const sg = c.side === 'left' || c.side === 'down' ? 1 : -1; // inward
+        const inner = e - sg * gap, outer = inner - sg * t;
+        const zh = c.plateTop + 0.15; // underside of the hook
+        const top = zh + 0.6 + s + 0.8;
+        const lo = Math.min(inner, outer), hi = Math.max(inner, outer);
+        const a0 = c.a - c.w / 2, a1 = c.a + c.w / 2;
+        const B = (/** @type {number} */ n0, /** @type {number} */ n1, /** @type {number} */ z0, /** @type {number} */ z1) =>
+          vert ? box([n0, a0, z0], [n1, a1, z1]) : box([a0, n0, z0], [a1, n1, z1]);
+        arms.push(B(lo, hi, 0, top));
+        // foot joining the arm to the plate
+        arms.push(B(Math.min(outer, e + sg * 1), Math.max(outer, e + sg * 1), 0, o.plate));
+        const pts = [];
+        const reach = gap + s;
+        for (const a of [a0, a1]) {
+          for (const [n, z] of [[outer, zh], [inner + sg * reach, zh], [inner + sg * reach, zh + 0.6], [outer, top], [inner, zh + 0.6 + s]]) {
+            pts.push(vert ? [n, a, z] : [a, n, z]);
+          }
+        }
+        arms.push(hull(pts));
+      }
+      part = keep(Manifold.union([part, ...arms]));
     }
 
     const mesh = part.getMesh();

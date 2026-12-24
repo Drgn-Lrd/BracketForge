@@ -14,7 +14,10 @@ It runs entirely in your browser: nothing is uploaded.
   there, so a bracket can't block a cable, an antenna or the air flow. Vents on the face against the wall get a
   window in the plate.
 - **On the wall:** any face against the wall, any side pointing down.
-- **Screws:** hidden under the device, ears outside, or a full plate with screws inside and out. Countersunk holes
+- **Screws:** hidden under the device, small round ears at the corners, or a solid plate that reaches past the
+  device with slotted holes for leveling. Ears and the plate go along the top by default, clear of cables that
+  hang down; top and bottom, or left and right, are options. Vents on the face against the wall can get a window
+  in the plate, or the plate can stay solid. Countersunk holes
   for #6, #8 or #10 flat heads (M3.5, M4, M5), or plain holes for pan heads.
 - **Holding:** full wrap (the device slides in from the top under the side lips) or snap in (hook the bottom edge
   under rigid hooks, then press the top until flexing arms click). Clips only go where an edge is free of ports,
@@ -27,8 +30,9 @@ It runs entirely in your browser: nothing is uploaded.
   the antennas shown raised, and a view of the bracket as it lies on the bed.
 - **Second level:** another device in front of the first (like a travel router in front of a switch), turned its own
   way, or a VESA 75/100 plate for a mini PC's own VESA bracket, with M4 nut pockets on the back. The second level
-  prints as its own part and screws onto four posts that rise from the wall bracket, outside the first device and
-  clear of its ports, antennas and vents. It can be shifted left, right, up or down.
+  prints as its own part. When it fits across the wall bracket, it presses on and thin clips beside the bracket's
+  walls snap over its edges: no posts and no screws, and the wall screws stay under the first device. Only a second
+  level wider than the first bracket both ways stands on four posts. It can be shifted left, right, up or down.
 - **VESA plate on the wall:** a plain wall plate with 75/100 holes, M4 nut pockets and countersunk wall screws.
 - **3MF export:** every part laid flat on a 270 mm bed (Snapmaker U1 size), wall side down, so it prints without
   supports. Parts that don't share one bed are saved as separate files.

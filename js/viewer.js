@@ -112,7 +112,8 @@ export class Viewer {
       this.root.remove(this.wall);
       this.wall.geometry.dispose();
     }
-    this.wall = new THREE.Mesh(new THREE.BoxGeometry(span, span, 4), new THREE.MeshStandardMaterial({ color: this.colors.wall, roughness: 1 }));
+    this.wall = new THREE.Mesh(new THREE.BoxGeometry(span, span, 4), new THREE.MeshStandardMaterial({ color: this.colors.wall, roughness: 1, transparent: true, opacity: 0.32, depthWrite: false }));
+    this.wall.renderOrder = 1;
     this.wall.position.set((bracket.min[0] + bracket.max[0]) / 2, (bracket.min[1] + bracket.max[1]) / 2, -2.05);
     this.root.add(this.wall);
 
