@@ -6,6 +6,7 @@ import { PRESETS, customDevice } from '../js/devices.js';
 import { place } from '../js/layout.js';
 import { buildBracket } from '../js/bracket.js';
 import { layoutOnBed, write3mf } from '../js/export3mf.js';
+import { buildAssembly } from '../js/stack.js';
 import { unzipSync, strFromU8 } from '../vendor/mesh-kit/lib/fflate.js';
 
 const wasm = await Module();
@@ -75,6 +76,60 @@ test('Slate 7 antennas end up on the left and right with ports down', () => {
   const P = place(s7, { wallFace: 'bottom', downFace: 'back', z0: 4 });
   const sides = P.zones.map((z) => z.kind + ':' + z.side).sort();
   assert(sides.includes('antenna:left') && sides.includes('antenna:right') && sides.includes('ports:down') && sides.includes('screen:up'), sides.join(','));
+});
+function lifted(part) {
+  const p = new Float32Array(part.positions);
+  for (let i = 2; i < p.length; i += 3) p[i] += part.lift;
+  return { positions: p, indices: part.indices };
+}
+function corridorsClear(r, P) {
+  for (const z of P.zones) {
+    let a, b;
+    const reach = 30;
+    if (z.side === 'left') { a = [z.min[0] - reach, z.min[1], P.min[2] + 0.1]; b = [z.min[0], z.max[1], P.max[2]]; }
+    else if (z.side === 'right') { a = [z.max[0], z.min[1], P.min[2] + 0.1]; b = [z.max[0] + reach, z.max[1], P.max[2]]; }
+    else if (z.side === 'down') { a = [z.min[0], z.min[1] - reach, P.min[2] + 0.1]; b = [z.max[0], z.min[1], P.max[2]]; }
+    else if (z.side === 'up') { a = [z.min[0], z.max[1], P.min[2] + 0.1]; b = [z.max[0], z.max[1] + reach, P.max[2]]; }
+    else continue;
+    const v = materialIn(r, a, b);
+    assert(v < 0.5, `${z.label} on the ${z.side} side is blocked (${v.toFixed(1)} mm3)`);
+  }
+}
+const byId = (id) => PRESETS.find((d) => d.id === id);
+for (const [baseId, topId, hold] of [['ugreen-cm953', 'glinet-slate7', 'wrap'], ['ugreen-cm953', 'glinet-slate7', 'snap'], ['netgear-gs308', 'ugreen-cm953', 'wrap'], ['glinet-slate7', 'netgear-gs305', 'snap']]) {
+  test(`stack ${baseId} + ${topId} ${hold}`, () => {
+    const A = byId(baseId), B = byId(topId);
+    const asm = buildAssembly(wasm, { device: A, wallFace: A.wallFace, downFace: A.downFace }, { kind: 'device', device: B, wallFace: B.wallFace, downFace: B.downFace, dx: 0, dy: 0 }, { hold });
+    assert(asm.parts.length === 2 && asm.posts.length === 4, 'parts or posts missing');
+    const [PA, PB] = asm.placed;
+    const base = asm.parts[0], top = lifted(asm.parts[1]);
+    corridorsClear(base, PA);
+    corridorsClear(top, PA);
+    corridorsClear(top, PB);
+    const inA = materialIn(base, PA.min.map((v) => v + 0.05), PA.max.map((v) => v - 0.05)) + materialIn(top, PA.min.map((v) => v + 0.05), PA.max.map((v) => v - 0.05));
+    assert(inA < 0.5, 'something inside the first device: ' + inA.toFixed(2));
+    const inB = materialIn(top, PB.min.map((v) => v + 0.05), PB.max.map((v) => v - 0.05)) + materialIn(base, PB.min.map((v) => v + 0.05), PB.max.map((v) => v - 0.05));
+    assert(inB < 0.5, 'something inside the second device: ' + inB.toFixed(2));
+    // the top part rests on the posts: post tops touch its underside
+    for (const [x, y] of asm.posts) {
+      const under = materialIn(base, [x - 2, y - 2, asm.parts[1].lift - 1], [x + 2, y + 2, asm.parts[1].lift]);
+      const over = materialIn(top, [x - 4, y - 4, asm.parts[1].lift], [x + 4, y + 4, asm.parts[1].lift + 1]);
+      assert(under > 1 && over > 1, `post at ${x.toFixed(0)},${y.toFixed(0)} doesn't meet the top`);
+    }
+    const tb = materialIn(base, [-500, -500, asm.parts[1].lift + 0.01], [500, 500, 500]);
+    assert(tb < 0.5, 'wall bracket pokes into the top part');
+  });
+}
+test('stack GS308 + VESA 75/100 plate', () => {
+  const A = byId('netgear-gs308');
+  const asm = buildAssembly(wasm, { device: A, wallFace: A.wallFace, downFace: A.downFace }, { kind: 'vesa', patterns: [75, 100], dx: 0, dy: 0 }, {});
+  assert(asm.parts.length === 2, 'parts');
+  corridorsClear(lifted(asm.parts[1]), asm.placed[0]);
+  corridorsClear(asm.parts[0], asm.placed[0]);
+});
+test('VESA wall plate on its own', () => {
+  const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
+  assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');
 });
 await (async () => {
   const dev = PRESETS[1];

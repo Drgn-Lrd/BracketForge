@@ -38,6 +38,13 @@
           <label>Height <input id="size-h" class="mk-input" type="number" min="5" max="200" step="0.1"></label>
         </div>
         <p id="size-source" class="small mk-muted"></p>
+        <label id="wall-vesa" hidden>Hole pattern
+          <select id="wall-vesa-pattern" class="mk-input">
+            <option value="75,100">75 and 100 mm</option>
+            <option value="100">100 mm</option>
+            <option value="75">75 mm</option>
+          </select>
+        </label>
       </div>
     </section>
     <section>
@@ -56,6 +63,46 @@
           <select id="down-face" class="mk-input"></select>
         </label>
         <p id="pose-summary" class="small mk-muted"></p>
+      </div>
+    </section>
+    <section>
+      <h2>Second level</h2>
+      <p class="small mk-muted">A second part in front of the first device, held on four posts. It prints on its own and screws on.</p>
+      <div class="form">
+        <label>In front of it
+          <select id="top-kind" class="mk-input">
+            <option value="none">Nothing</option>
+            <option value="device">Another device</option>
+            <option value="vesa">VESA plate (for a mini PC’s VESA bracket)</option>
+          </select>
+        </label>
+        <div id="top-device" class="form" hidden>
+          <label>Device
+            <select id="top-preset" class="mk-input"></select>
+          </label>
+          <div class="row3">
+            <label>Width <input id="top-size-w" class="mk-input" type="number" min="10" max="400" step="0.1"></label>
+            <label>Depth <input id="top-size-d" class="mk-input" type="number" min="10" max="400" step="0.1"></label>
+            <label>Height <input id="top-size-h" class="mk-input" type="number" min="5" max="200" step="0.1"></label>
+          </div>
+          <label>Against the first device
+            <select id="top-wall" class="mk-input"></select>
+          </label>
+          <label>Pointing down
+            <select id="top-down" class="mk-input"></select>
+          </label>
+        </div>
+        <label id="top-vesa" hidden>Hole pattern
+          <select id="vesa" class="mk-input">
+            <option value="75,100">75 and 100 mm</option>
+            <option value="100">100 mm</option>
+            <option value="75">75 mm</option>
+          </select>
+        </label>
+        <div id="top-shift" class="row2" hidden>
+          <label>Shift right <output id="o-top-dx"></output><input id="top-dx" type="range" min="-80" max="80" step="1" value="0"></label>
+          <label>Shift up <output id="o-top-dy"></output><input id="top-dy" type="range" min="-80" max="80" step="1" value="0"></label>
+        </div>
       </div>
     </section>
   </aside>

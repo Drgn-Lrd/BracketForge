@@ -1,0 +1,277 @@
+/**
+ * The whole mount: the wall bracket, and optionally a second level in front of it,
+ * either another device's cradle or a VESA plate. The second level prints as its own
+ * part (printing it in place would leave a wide bridge in mid-air) and screws onto
+ * four posts that rise from the wall bracket, outside the first device and clear of
+ * its ports, antennas and vents.
+ */
+import { place } from './layout.js';
+import { buildBracket, DEFAULTS } from './bracket.js';
+
+/** @typedef {import('./devices.js').Device} Device */
+/** @typedef {import('./devices.js').Face} Face */
+/** @typedef {import('./layout.js').Placed} Placed */
+/** @typedef {import('./bracket.js').BracketOptions} BracketOptions */
+
+/**
+ * @typedef {object} TopDevice
+ * @property {'device'} kind
+ * @property {Device} device
+ * @property {Face} wallFace
+ * @property {Face} downFace
+ * @property {number} dx offset from the first device's center
+ * @property {number} dy
+ */
+/**
+ * @typedef {object} TopVesa
+ * @property {'vesa'} kind
+ * @property {number[]} patterns hole squares in mm, e.g. [75, 100]
+ * @property {number} dx
+ * @property {number} dy
+ */
+
+/**
+ * @typedef {object} AssemblyPart
+ * @property {string} name
+ * @property {Float32Array} positions in its own print frame (z = 0 on the bed)
+ * @property {Uint32Array} indices
+ * @property {number} lift how far up from the wall it sits when mounted
+ */
+
+/**
+ * @typedef {object} Assembly
+ * @property {AssemblyPart[]} parts
+ * @property {Placed[]} placed devices in wall coordinates, for the preview
+ * @property {any} base the wall bracket's build result
+ * @property {number[][]} posts [x, y] of each post
+ * @property {string[]} notes
+ * @property {number[]} min bounds of everything on the wall
+ * @property {number[]} max
+ */
+
+const POST = 9;
+const GAP = 1;
+const VESA_PLATE = 6;
+
+/**
+ * @param {any} wasm
+ * @param {{ device: Device | null, wallFace: Face, downFace: Face, patterns?: number[] }} base   device null = a VESA plate straight on the wall
+ * @param {TopDevice | TopVesa | null} top
+ * @param {Partial<BracketOptions>} [options]
+ * @returns {Assembly}
+ */
+export function buildAssembly(wasm, base, top, options = {}) {
+  const o = { ...DEFAULTS, ...options };
+  if (!base.device) return wallVesa(wasm, base.patterns ?? [75, 100], o);
+  const P0 = place(base.device, { wallFace: base.wallFace, downFace: base.downFace, z0: o.plate });
+  const first = buildBracket(wasm, P0, o);
+  const name0 = `${base.device.name.replace(/ \(edited\)$/, '')} wall bracket`;
+  if (!top) {
+    return { parts: [{ name: name0, positions: first.positions, indices: first.indices, lift: 0 }], placed: [P0], base: first, posts: [], notes: first.notes, min: first.min, max: first.max };
+  }
+
+  const notes = [...first.notes];
+  const [ox0, oy0, ox1, oy1] = first.info.outer;
+  const zb = first.info.lipTop + GAP; // underside of the second level
+  const tpTop = top.kind === 'vesa' ? VESA_PLATE : o.plate;
+  const cxA = (ox0 + ox1) / 2, cyA = (oy0 + oy1) / 2;
+
+  // footprint of the second level
+  /** @type {Placed | null} */
+  let PB = null;
+  /** @type {number[]} */
+  let T;
+  if (top.kind === 'device') {
+    PB = place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: tpTop, x: cxA + top.dx, y: cyA + top.dy });
+    const e = o.fit + o.wall;
+    T = [PB.min[0] - e, PB.min[1] - e, PB.max[0] + e, PB.max[1] + e];
+  } else {
+    const side = Math.max(...top.patterns) + 24;
+    T = [cxA + top.dx - side / 2, cyA + top.dy - side / 2, cxA + top.dx + side / 2, cyA + top.dy + side / 2];
+  }
+
+  // posts: just outside the first bracket's walls, clear of its openings and screws
+  const m = o.margin + POST / 2 + 1;
+  const holeClear = o.headD / 2 + POST / 2 + 1.5;
+  /** @param {number} x @param {number} y */
+  const blockedAt = (x, y) => {
+    for (const z of P0.zones) {
+      if ((z.side === 'left' && x < ox0 + 1) || (z.side === 'right' && x > ox1 - 1)) {
+        if (y > z.min[1] - m && y < z.max[1] + m) return true;
+      }
+      if ((z.side === 'down' && y < oy0 + 1) || (z.side === 'up' && y > oy1 - 1)) {
+        if (x > z.min[0] - m && x < z.max[0] + m) return true;
+      }
+    }
+    return first.holes.some(([hx, hy]) => Math.hypot(hx - x, hy - y) < holeClear);
+  };
+  /** @param {'x'|'y'} axis @returns {number[][] | null} */
+  const tryAxis = (axis) => {
+    const out = [];
+    if (axis === 'x') {
+      const s0 = Math.min(T[1], oy0) + POST / 2, s1 = Math.max(T[3], oy1) - POST / 2;
+      for (const x of [ox0 - POST / 2, ox1 + POST / 2]) {
+        for (const want of [s0, s1]) {
+          const y = slide(want, s0, s1, (v) => !blockedAt(x, v), want === s0 ? 1 : -1);
+          if (y === null) return null;
+          out.push([x, y]);
+        }
+      }
+    } else {
+      const s0 = Math.min(T[0], ox0) + POST / 2, s1 = Math.max(T[2], ox1) - POST / 2;
+      for (const y of [oy0 - POST / 2, oy1 + POST / 2]) {
+        for (const want of [s0, s1]) {
+          const x = slide(want, s0, s1, (v) => !blockedAt(v, y), want === s0 ? 1 : -1);
+          if (x === null) return null;
+          out.push([x, y]);
+        }
+      }
+    }
+    // the two posts on a side must be far enough apart to hold the plate square
+    const spread = axis === 'x' ? Math.abs(out[1][1] - out[0][1]) : Math.abs(out[1][0] - out[0][0]);
+    return spread >= 25 ? out : null;
+  };
+  const sideLenX = oy1 - oy0, sideLenY = ox1 - ox0;
+  const openX = P0.zones.filter((z) => z.side === 'left' || z.side === 'right').reduce((s, z) => s + z.max[1] - z.min[1], 0) / sideLenX;
+  const openY = P0.zones.filter((z) => z.side === 'down' || z.side === 'up').reduce((s, z) => s + z.max[0] - z.min[0], 0) / sideLenY;
+  const order = /** @type {('x'|'y')[]} */ (openX <= openY ? ['x', 'y'] : ['y', 'x']);
+  let posts = tryAxis(order[0]) ?? tryAxis(order[1]);
+  if (!posts) {
+    notes.push('Every side of the first device is busy with ports or antennas, so the posts sit at the corners and may be close to a cable.');
+    posts = [[ox0 - POST / 2, oy0 - POST / 2], [ox1 + POST / 2, oy0 - POST / 2], [ox0 - POST / 2, oy1 + POST / 2], [ox1 + POST / 2, oy1 + POST / 2]];
+  }
+
+  // the wall bracket again, now with posts
+  const withPosts = buildBracket(wasm, P0, { ...o, posts: posts.map(([x, y]) => ({ x, y, size: POST, top: zb })) });
+  notes.splice(0, first.notes.length, ...withPosts.notes);
+
+  // second level's plate covers its own footprint and reaches the posts
+  const pad = POST / 2 + 2.5;
+  const plateRect = [
+    Math.min(T[0], ...posts.map((p) => p[0] - pad)),
+    Math.min(T[1], ...posts.map((p) => p[1] - pad)),
+    Math.max(T[2], ...posts.map((p) => p[0] + pad)),
+    Math.max(T[3], ...posts.map((p) => p[1] + pad)),
+  ];
+  // keep the first device's screen or LEDs visible through the second level
+  const windows = P0.zones
+    .filter((z) => z.side === 'out')
+    .map((z) => [z.min[0] - o.margin, z.min[1] - o.margin, z.max[0] + o.margin, z.max[1] + o.margin]);
+
+  /** @type {AssemblyPart} */
+  let topPart;
+  const placed = [P0];
+  if (top.kind === 'device' && PB) {
+    const r = buildBracket(wasm, PB, { ...o, screws: 'none', plateRect, topHoles: posts, windows });
+    topPart = { name: `${top.device.name.replace(/ \(edited\)$/, '')} top cradle`, positions: r.positions, indices: r.indices, lift: zb };
+    notes.push(...r.notes.map((n) => 'Top: ' + n));
+    placed.push(place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: zb + tpTop, x: cxA + top.dx, y: cyA + top.dy }));
+  } else {
+    const vt = /** @type {TopVesa} */ (top);
+    topPart = { ...vesaPlate(wasm, plateRect, vt.patterns, [cxA + vt.dx, cyA + vt.dy], posts.map(([x, y]) => ({ x, y, d: 3.4, head: 6.6 })), windows), name: `VESA ${vt.patterns.join(' and ')} plate`, lift: zb };
+    notes.push(`The VESA plate takes M4 screws; drop an M4 nut into each pocket on the back before you screw it to the posts.`);
+  }
+  notes.push(`Print the top as its own part. It fastens to the ${posts.length} posts with M3 × 12 mm or #4 × 1/2 in self-tapping screws.`);
+  if (P0.faceOn.out === 'top' && P0.zones.some((z) => z.kind === 'antenna')) notes.push('The first device’s antennas swing out from the wall when raised, and the top part is in their way.');
+
+  const min = [Math.min(withPosts.min[0], plateRect[0]), Math.min(withPosts.min[1], plateRect[1]), 0];
+  const max = [Math.max(withPosts.max[0], plateRect[2]), Math.max(withPosts.max[1], plateRect[3]), zb + boundsZ(topPart.positions)];
+  return {
+    parts: [{ name: name0, positions: withPosts.positions, indices: withPosts.indices, lift: 0 }, topPart],
+    placed,
+    base: withPosts,
+    posts,
+    notes,
+    min,
+    max,
+  };
+}
+
+/**
+ * Nearest value to `start` in [lo, hi], moving in `dir`, where ok() holds.
+ * @param {number} start @param {number} lo @param {number} hi @param {(v: number) => boolean} ok @param {number} dir
+ */
+function slide(start, lo, hi, ok, dir) {
+  for (let v = start; v >= lo - 1e-6 && v <= hi + 1e-6; v += dir) if (ok(v)) return v;
+  return null;
+}
+
+/** @param {Float32Array} p */
+function boundsZ(p) {
+  let z = 0;
+  for (let i = 2; i < p.length; i += 3) if (p[i] > z) z = p[i];
+  return z;
+}
+
+/**
+ * A flat VESA plate: M4 clearance holes on each pattern, hex pockets for M4 nuts on the
+ * back (the side that prints on the bed), and countersunk holes for the post screws.
+ * @param {any} wasm @param {number[]} rect @param {number[]} patterns @param {number[]} center
+ * @param {{ x: number, y: number, d: number, head: number }[]} holes countersunk from the front
+ * @param {number[][]} windows
+ */
+export function vesaPlate(wasm, rect, patterns, center, holes, windows) {
+  const { Manifold, CrossSection } = wasm;
+  const trash = [];
+  const keep = (/** @type {any} */ m) => (trash.push(m), m);
+  try {
+    const t = VESA_PLATE;
+    const r = 5;
+    const cs = keep(keep(CrossSection.square([rect[2] - rect[0] - 2 * r, rect[3] - rect[1] - 2 * r])).offset(r, 'Round', 2, 48));
+    let plate = keep(keep(cs.extrude(t)).translate([rect[0] + r, rect[1] + r, 0]));
+    const cuts = [];
+    for (const p of patterns) {
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        const x = center[0] + (sx * p) / 2, y = center[1] + (sy * p) / 2;
+        cuts.push(keep(Manifold.cylinder(t + 2, 2.25, 2.25, 32).translate([x, y, -1])));
+        // M4 nut: 7 mm across flats, plus a little room
+        cuts.push(keep(Manifold.cylinder(3.6, 7.4 / Math.sqrt(3), 7.4 / Math.sqrt(3), 6).translate([x, y, -0.01])));
+      }
+    }
+    // lighten the middle, inside the smallest pattern, leaving a ring around the holes
+    const inner = Math.min(...patterns) - 18;
+    if (inner > 20) cuts.push(keep(Manifold.cube([inner, inner, t + 2]).translate([center[0] - inner / 2, center[1] - inner / 2, -1])));
+    for (const h of holes) {
+      cuts.push(keep(Manifold.cylinder(t + 2, h.d / 2, h.d / 2, 32).translate([h.x, h.y, -1])));
+      if (h.head > h.d) {
+        const depth = (h.head - h.d) / 2;
+        cuts.push(keep(Manifold.cylinder(depth + 0.01, h.d / 2, h.head / 2, 32).translate([h.x, h.y, t - depth])));
+      }
+    }
+    for (const [x0, y0, x1, y1] of windows) cuts.push(keep(Manifold.cube([x1 - x0, y1 - y0, t + 2]).translate([x0, y0, -1])));
+    if (cuts.length) plate = keep(plate.subtract(keep(Manifold.union(cuts))));
+    const mesh = plate.getMesh();
+    const np = mesh.numProp;
+    const V = mesh.vertProperties.length / np;
+    const positions = new Float32Array(V * 3);
+    for (let v = 0; v < V; v++) for (let k = 0; k < 3; k++) positions[v * 3 + k] = mesh.vertProperties[v * np + k];
+    return { positions, indices: new Uint32Array(mesh.triVerts) };
+  } finally {
+    for (const x of trash) try { x.delete(); } catch { /* freed */ }
+  }
+}
+
+/**
+ * A VESA plate screwed straight to the wall, for a mini PC's own VESA bracket.
+ * @param {any} wasm @param {number[]} patterns @param {BracketOptions} o
+ * @returns {Assembly}
+ */
+function wallVesa(wasm, patterns, o) {
+  const p = Math.max(...patterns);
+  const side = p + 24;
+  const rect = [-side / 2, -side / 2, side / 2, side / 2];
+  const q = Math.min(...patterns) / 2;
+  const holes = [[0, q], [0, -q], [q, 0], [-q, 0]].map(([x, y]) => ({ x, y, d: o.screwD, head: o.headD }));
+  const r = vesaPlate(wasm, rect, patterns, [0, 0], holes, []);
+  return {
+    parts: [{ name: `VESA ${patterns.join(' and ')} wall plate`, positions: r.positions, indices: r.indices, lift: 0 }],
+    placed: [],
+    base: { holes: holes.map((h) => [h.x, h.y]) },
+    posts: [],
+    notes: [
+      'Drop an M4 nut into each pocket on the back before you screw the plate to the wall. M4 × 8 mm screws hold the mini PC’s bracket without reaching the wall.',
+    ],
+    min: [rect[0], rect[1], 0],
+    max: [rect[2], rect[3], VESA_PLATE],
+  };
+}

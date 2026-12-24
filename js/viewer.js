@@ -79,7 +79,7 @@ export class Viewer {
   }
 
   /**
-   * @param {{ positions: Float32Array, indices: Uint32Array, min: number[], max: number[] }} bracket
+   * @param {{ parts: { positions: Float32Array, indices: Uint32Array, lift: number }[], min: number[], max: number[] }} bracket
    * @param {Placed[]} placed
    */
   update(bracket, placed) {
@@ -87,15 +87,22 @@ export class Viewer {
     this.lastPlaced = placed;
     if (this.bracket) {
       this.root.remove(this.bracket);
-      this.bracket.geometry.dispose();
+      this.bracket.traverse((o) => /** @type {any} */ (o).geometry?.dispose?.());
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(bracket.positions, 3));
-    g.setIndex(new THREE.BufferAttribute(bracket.indices, 1));
-    const flat = g.toNonIndexed();
-    flat.computeVertexNormals();
-    g.dispose();
-    this.bracket = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ color: this.colors.bracket, roughness: 0.55, metalness: 0.05 }));
+    this.bracket = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: this.colors.bracket, roughness: 0.55, metalness: 0.05 });
+    const mat2 = new THREE.MeshStandardMaterial({ color: this.colors.bracket.clone().offsetHSL(0, -0.15, 0.08), roughness: 0.55, metalness: 0.05 });
+    bracket.parts.forEach((part, i) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
+      g.setIndex(new THREE.BufferAttribute(part.indices, 1));
+      const flat = g.toNonIndexed();
+      flat.computeVertexNormals();
+      g.dispose();
+      const mesh = new THREE.Mesh(flat, i === 0 ? mat : mat2);
+      mesh.userData.lift = part.lift;
+      this.bracket.add(mesh);
+    });
     this.root.add(this.bracket);
 
     // wall
@@ -131,21 +138,40 @@ export class Viewer {
     this.devices.visible = this.show.device && !print;
     this.arrows.visible = this.show.arrows && !print;
     if (this.wall) this.wall.visible = !print;
-    // print view: the bracket as it lies on the bed (wall side down), seen from above
+    // print view: each part as it lies on the bed (wall side down), side by side, seen from above
     this.root.rotation.set(print ? -Math.PI / 2 : 0, 0, 0);
+    if (this.bracket && this.lastBracket) {
+      let x = 0;
+      const b = this.lastBracket;
+      this.bracket.children.forEach((m, i) => {
+        const lift = m.userData.lift ?? 0;
+        if (print && i > 0) {
+          const prev = /** @type {any} */ (this.bracket.children[i - 1]);
+          prev.geometry.computeBoundingBox();
+          /** @type {any} */ (m).geometry.computeBoundingBox();
+          x += prev.geometry.boundingBox.max.x - /** @type {any} */ (m).geometry.boundingBox.min.x + 10;
+          m.position.set(x, 0, 0);
+        } else m.position.set(0, 0, print ? 0 : lift);
+      });
+      void b;
+    }
   }
 
   frame() {
     const b = this.lastBracket;
-    if (!b) return;
-    const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
-    const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], 80);
-    const dist = size * 2.1;
+    if (!b || !this.bracket) return;
     if (this.show.print) {
-      this.camera.up.set(0, 1, 0);
-      this.controls.target.set(c.x, 0, -c.y);
-      this.camera.position.set(c.x + dist * 0.35, dist * 0.8, -c.y + dist * 0.75);
+      this.root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(this.bracket);
+      const c = box.getCenter(new THREE.Vector3());
+      const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 80);
+      const dist = size * 1.6;
+      this.controls.target.copy(c);
+      this.camera.position.set(c.x + dist * 0.25, c.y + dist * 0.85, c.z + dist * 0.75);
     } else {
+      const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
+      const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], 80);
+      const dist = size * 2.1;
       this.controls.target.copy(c);
       this.camera.position.set(c.x + dist * 0.45, c.y - dist * 0.25, c.z + dist * 0.95);
     }

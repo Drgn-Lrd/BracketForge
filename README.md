@@ -5,7 +5,7 @@ or type in its size, choose which face goes against the wall and which way the c
 a bracket that leaves every port, antenna and vent open. Save it as a 3MF for your slicer.
 It runs entirely in your browser: nothing is uploaded.
 
-## What works now (milestone 1)
+## What works now (milestones 1 and 2)
 
 - **Presets:** UGREEN CM953, Netgear GS308 and GS305, TP-Link TL-SG108, GL.iNet Slate 7, Beelink EQi12 and SER8,
   and Minisforum M1 Pro. Each one says where its size came from. Every number can be edited,
@@ -21,12 +21,18 @@ It runs entirely in your browser: nothing is uploaded.
   antennas and vents.
 - **Preview:** the bracket on the wall with a model of the device, arrows for which way the cables go,
   the antennas shown raised, and a view of the bracket as it lies on the bed.
-- **3MF export:** laid flat on a 270 mm bed (Snapmaker U1 size), wall side down, so it prints without supports.
+- **Second level:** another device in front of the first (like a travel router in front of a switch), turned its own
+  way, or a VESA 75/100 plate for a mini PC's own VESA bracket, with M4 nut pockets on the back. The second level
+  prints as its own part and screws onto four posts that rise from the wall bracket, outside the first device and
+  clear of its ports, antennas and vents. It can be shifted left, right, up or down.
+- **VESA plate on the wall:** a plain wall plate with 75/100 holes, M4 nut pockets and countersunk wall screws.
+- **3MF export:** every part laid flat on a 270 mm bed (Snapmaker U1 size), wall side down, so it prints without
+  supports. Parts that don't share one bed are saved as separate files.
 
 ## Plan
 
 1. Presets and measurements, preview, screw and holding styles, 3MF (done)
-2. Stacking (one device on another, each turned its own way) and VESA 75/100 plates on the bracket for mini PCs
+2. Stacking (one device on another, each turned its own way) and VESA 75/100 plates (done)
 3. Keyhole screw slots, cable combs and a small fit-test print
 4. More detailed device models, more presets, and share links for a setup
 

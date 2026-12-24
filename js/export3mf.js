@@ -27,6 +27,23 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g
  * @returns {{ parts: Part[], fits: boolean }}
  */
 export function layoutOnBed(parts, bed) {
+  const row = layoutLine(parts, bed, 0);
+  if (row.fits || parts.length < 2) return row;
+  const col = layoutLine(parts, bed, 1);
+  return col.fits ? col : row;
+}
+
+/**
+ * @param {Part[]} parts @param {{ bedX: number, bedY: number }} bed @param {0|1} axis 0 = side by side, 1 = one behind another
+ */
+function layoutLine(parts, bed, axis) {
+  if (axis === 1) {
+    // swap X and Y, lay out in a row, swap back
+    const sw = (/** @type {Float32Array} */ p) => { const q = new Float32Array(p); for (let i = 0; i < q.length; i += 3) { q[i] = p[i + 1]; q[i + 1] = p[i]; } return q; };
+    const flip = (/** @type {Uint32Array} */ ix) => { const j = new Uint32Array(ix); for (let i = 0; i < j.length; i += 3) { j[i + 1] = ix[i + 2]; j[i + 2] = ix[i + 1]; } return j; };
+    const r = layoutLine(parts.map((p) => ({ name: p.name, positions: sw(p.positions), indices: flip(p.indices) })), { bedX: bed.bedY, bedY: bed.bedX }, 0);
+    return { fits: r.fits, parts: r.parts.map((p) => ({ name: p.name, positions: sw(p.positions), indices: flip(p.indices) })) };
+  }
   const gap = 8;
   const boxes = parts.map((p) => bounds(p.positions));
   const totalW = boxes.reduce((s, b) => s + (b.max[0] - b.min[0]), 0) + gap * (parts.length - 1);
