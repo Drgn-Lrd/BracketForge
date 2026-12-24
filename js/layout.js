@@ -134,8 +134,14 @@ export function place(device, pose) {
   const zones = [];
   for (const ft of device.features) {
     const fr = faceFrame(ft.face, s);
-    const u0 = (Math.min(ft.from, ft.to) / 100) * fr.lu;
-    const u1 = (Math.max(ft.from, ft.to) / 100) * fr.lu;
+    let u0 = (Math.min(ft.from, ft.to) / 100) * fr.lu;
+    let u1 = (Math.max(ft.from, ft.to) / 100) * fr.lu;
+    // flat antennas kept raised only need room where they stand, at the hinge; the bracket can hold the rest of that side
+    if (ft.kind === 'antenna' && ft.width && device.antennas === 'raised') {
+      const room = ft.width + 3;
+      if (hingeAtStart(ft, fr)) u1 = Math.min(u1, u0 + room);
+      else u0 = Math.max(u0, u1 - room);
+    }
     const flat = ft.face === 'top' || ft.face === 'bottom';
     const vf = ft.vfrom ?? ft.from, vt = ft.vto ?? ft.to;
     const v0 = flat ? (Math.min(vf, vt) / 100) * fr.lv : 0;
@@ -148,6 +154,15 @@ export function place(device, pose) {
     zones.push({ side: sideOf(mul(R, NORMAL[ft.face])), kind: ft.kind, label: ft.label ?? ft.kind, min: zmin, max: zmax, feature: ft });
   }
   return { device, R, t, min, max, faceOn: /** @type {Record<Side, Face>} */ (faceOn), zones };
+}
+
+/**
+ * Whether a folded antenna hinges at the start of its span along the face (else at the end).
+ * @param {{ hinge?: string }} ft @param {{ u: number[] }} fr
+ */
+export function hingeAtStart(ft, fr) {
+  const axis = { back: [0, 1, 0], front: [0, -1, 0], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1] }[ft.hinge ?? 'back'] ?? [0, 1, 0];
+  return fr.u[0] * axis[0] + fr.u[1] * axis[1] + fr.u[2] * axis[2] < 0;
 }
 
 /** Wall-side names for people. */

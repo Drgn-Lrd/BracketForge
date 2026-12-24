@@ -4,7 +4,7 @@
  * Wall coordinates: X right, Y up, Z out of the wall.
  */
 import * as THREE from '../vendor/mesh-kit/lib/three.js';
-import { faceFrame, NORMAL } from './layout.js';
+import { faceFrame, NORMAL, hingeAtStart } from './layout.js';
 import { ITEMS, layoutFace } from './panels.js';
 
 /** @typedef {import('./layout.js').Placed} Placed */
@@ -13,18 +13,6 @@ import { ITEMS, layoutFace } from './panels.js';
 function cssColor(name, fallback = '#888888') {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   return new THREE.Color(v);
-}
-
-/**
- * Whether a folded antenna hinges at the start of its span along the face (else at the end).
- * @param {any} ft @param {{ o: number[], u: number[], lu: number }} fr
- */
-function hingeAtStart(ft, fr) {
-  const toward = ft.hinge ?? 'back';
-  const axis = { back: [0, 1, 0], front: [0, -1, 0], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1] }[toward] ?? [0, 1, 0];
-  // moving along u goes toward `toward` when u points that way, so the hinge is at the end; otherwise at the start
-  const d = fr.u[0] * axis[0] + fr.u[1] * axis[1] + fr.u[2] * axis[2];
-  return d < 0;
 }
 
 /**
@@ -314,6 +302,8 @@ export class Viewer {
           const uc = u0 + (u1 - u0) * ((i + 0.5) / slots);
           patch(uc - 1.2, uc + 1.2, v0, v1, ventMat, 0.5);
         }
+      } else if (ft.kind === 'antenna' && ft.width && p.device.antennas === 'raised') {
+        // kept raised: drawn standing, with the arrows
       } else if (ft.kind === 'antenna' && ft.width) {
         // a flat paddle folded against the face from its hinge end, see-through so what's under it still shows
         const len = Math.min(ft.length ?? (u1 - u0), u1 - u0);
@@ -433,7 +423,8 @@ export class Viewer {
         const base = new THREE.Vector3(...local).applyMatrix4(m);
         const along = new THREE.Vector3(...fr.u).applyMatrix3(rot).normalize();
         const geo = ft.width ? paddleGeometry(w, len, th) : new THREE.CylinderGeometry(4, 4, len, 12).translate(0, len / 2, 0);
-        const ghost = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: this.colors.wave, transparent: true, opacity: 0.4 }));
+        const kept = p.device.antennas === 'raised';
+        const ghost = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: this.colors.wave, transparent: !kept, opacity: kept ? 1 : 0.4 }));
         // local frame of the paddle: x across its width (along the face), y up its length, z its thickness
         const zAxis = n.clone();
         const yAxis = up.clone();

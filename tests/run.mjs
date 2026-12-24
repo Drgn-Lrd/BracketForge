@@ -191,6 +191,17 @@ for (const screws of ['hidden', 'outside', 'plate']) {
     }
   });
 }
+test('Slate 7 with antennas raised slides in with side holders; folded snaps in', () => {
+  const S = byId('glinet-slate7');
+  const up = place({ ...S, antennas: 'raised' }, { wallFace: S.wallFace, downFace: S.downFace, z0: 4 });
+  const r = buildBracket(wasm, up, { hold: 'wrap' });
+  const side = materialIn(r, [up.max[0], up.min[1] + 5, up.max[2]], [up.max[0] + 6, up.min[1] + 40, up.max[2] + 4]);
+  assert(side > 5, 'no side holder under the right antenna: ' + side.toFixed(1));
+  assert(!r.notes.some((n) => /snaps in instead/.test(n)), 'raised should still slide in');
+  const down = place({ ...S, antennas: 'folded' }, { wallFace: S.wallFace, downFace: S.downFace, z0: 4 });
+  const f = buildBracket(wasm, down, { hold: 'wrap' });
+  assert(f.notes.some((n) => /snaps in instead/.test(n)), 'folded should switch to snap');
+});
 test('tops and centers line up', () => {
   const A = byId('ugreen-cm953'), B = byId('glinet-slate7');
   for (const [align, f] of [['end', (P) => P.max[1]], ['center', (P) => (P.min[1] + P.max[1]) / 2]]) {

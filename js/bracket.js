@@ -102,6 +102,14 @@ export function buildBracket(wasm, placed, options = {}) {
   /** @param {number[][]} pts */
   const hull = (pts) => keep(Manifold.hull(pts));
   const notes = [];
+  // folded flat antennas take both sides end to end, so nothing could hold a device sliding in: it snaps in instead
+  const sideLen = (/** @type {string} */ side) => (side === 'left' || side === 'right' ? placed.max[1] - placed.min[1] : placed.max[0] - placed.min[0]);
+  const foldedSides = placed.zones.filter((z) => z.kind === 'antenna' && z.feature?.width && placed.device.antennas !== 'raised' &&
+    ((z.side === 'left' || z.side === 'right') ? z.max[1] - z.min[1] : z.max[0] - z.min[0]) > 0.8 * sideLen(z.side));
+  if (o.hold === 'wrap' && foldedSides.length >= 2) {
+    o.hold = 'snap';
+    notes.push('With the antennas folded flat, both sides have to stay open, so it can’t slide in; it snaps in instead. Keep the antennas raised to slide it in with side holders under them.');
+  }
 
   try {
     const P = placed;
@@ -336,10 +344,27 @@ export function buildBracket(wasm, placed, options = {}) {
     /** @type {Set<Side>} */
     const open = new Set();
     for (const z of P.zones) {
-      if (z.side === 'left') cut.push(box([ox0 - 1, z.min[1] - m, o.plate], [cx0 + o.lip + 1, z.max[1] + m, top]));
-      else if (z.side === 'right') cut.push(box([cx1 - o.lip - 1, z.min[1] - m, o.plate], [ox1 + 1, z.max[1] + m, top]));
-      else if (z.side === 'down') cut.push(box([z.min[0] - m, oy0 - 1, o.plate], [z.max[0] + m, cy0 + o.lip + 1, top]));
-      else if (z.side === 'up') cut.push(box([z.min[0] - m, cy1 - o.lip - 1, o.plate], [z.max[0] + m, oy1 + 1, top]));
+      // side vents under a full wrap get a window in the wall; the lip above bridges it and keeps holding the device,
+      // as long as the bridge is short enough to print
+      const vert = z.side === 'left' || z.side === 'right';
+      const span = (vert ? z.max[1] - z.min[1] : z.max[0] - z.min[0]) + 2 * m;
+      const windowOnly = hold === 'wrap' && z.kind === 'vent' && z.side !== 'out' && z.side !== 'wall' && span <= 70;
+      const zTop = windowOnly ? zt + EPS : top;
+      // an opening that nearly reaches the end of a side runs out to the end, so no thin sliver of wall is left there
+      const y0 = z.min[1] - m < cy0 + 6 ? oy0 - 1 : z.min[1] - m, y1 = z.max[1] + m > cy1 - 6 ? oy1 + 1 : z.max[1] + m;
+      const x0 = z.min[0] - m < cx0 + 6 ? ox0 - 1 : z.min[0] - m, x1 = z.max[0] + m > cx1 - 6 ? ox1 + 1 : z.max[0] + m;
+      if (windowOnly) {
+        if (z.side === 'left') cut.push(box([ox0 - 1, y0, o.plate], [cx0 + EPS, y1, zTop]));
+        else if (z.side === 'right') cut.push(box([cx1 - EPS, y0, o.plate], [ox1 + 1, y1, zTop]));
+        else if (z.side === 'down') cut.push(box([x0, oy0 - 1, o.plate], [x1, cy0 + EPS, zTop]));
+        else if (z.side === 'up') cut.push(box([x0, cy1 - EPS, o.plate], [x1, oy1 + 1, zTop]));
+        open.add(z.side);
+        continue;
+      }
+      if (z.side === 'left') cut.push(box([ox0 - 1, y0, o.plate], [cx0 + o.lip + 1, y1, top]));
+      else if (z.side === 'right') cut.push(box([cx1 - o.lip - 1, y0, o.plate], [ox1 + 1, y1, top]));
+      else if (z.side === 'down') cut.push(box([x0, oy0 - 1, o.plate], [x1, cy0 + o.lip + 1, top]));
+      else if (z.side === 'up') cut.push(box([x0, cy1 - o.lip - 1, o.plate], [x1, oy1 + 1, top]));
       else if (z.side === 'out') cut.push(box([Math.max(z.min[0] - m, cx0), Math.max(z.min[1] - m, cy0), zt - EPS], [Math.min(z.max[0] + m, cx1), Math.min(z.max[1] + m, cy1), top]));
       else if (z.side === 'wall') { if (o.ventWindows) cut.push(box([z.min[0], z.min[1], -1], [z.max[0], z.max[1], o.plate + 1])); }
       open.add(z.side);

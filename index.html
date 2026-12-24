@@ -37,6 +37,12 @@
           <label>Depth <input id="size-d" class="mk-input" type="number" min="10" max="400" step="0.1"></label>
           <label>Height <input id="size-h" class="mk-input" type="number" min="5" max="200" step="0.1"></label>
         </div>
+        <label id="antenna-row" hidden>Antennas
+          <select id="antenna-pose" class="mk-input">
+            <option value="raised">Kept raised (holders under them, slides in)</option>
+            <option value="folded">Folded flat (sides stay open, snaps in)</option>
+          </select>
+        </label>
         <p id="size-source" class="small mk-muted"></p>
         <label id="wall-vesa" hidden>Hole pattern
           <select id="wall-vesa-pattern" class="mk-input">

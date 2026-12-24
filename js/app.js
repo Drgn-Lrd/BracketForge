@@ -84,6 +84,9 @@ function fillDevice() {
     : d.id === 'custom'
     ? 'Measure with calipers if you can; the gap setting adds room on every side.'
     : `Size from ${d.sizeSource}.${d.sizeConfirmed ? '' : ' Not confirmed by the maker.'} ${d.note}`;
+  const flatAntennas = d.features.some((f) => f.kind === 'antenna' && f.width);
+  $('antenna-row').hidden = vw || !flatAntennas;
+  /** @type {HTMLSelectElement} */ ($('antenna-pose')).value = d.antennas ?? 'folded';
   fillFeatures();
   fillPose();
 }
@@ -168,6 +171,11 @@ $('btn-add-feature').addEventListener('click', () => {
   markEdited();
   fillFeatures();
   fillPose();
+  schedule();
+});
+
+$('antenna-pose').addEventListener('change', () => {
+  state.device.antennas = /** @type {any} */ (/** @type {HTMLSelectElement} */ ($('antenna-pose')).value);
   schedule();
 });
 
@@ -350,6 +358,9 @@ function renderItems() {
         schedule();
       }));
       card.append(selectRow('Pointing down', downChoices(it.wallFace).map((f) => [f, faceLabelFor(it.device, f)]), it.downFace, (v) => { it.downFace = v; schedule(); }));
+      if (it.device.features.some((/** @type {any} */ f) => f.kind === 'antenna' && f.width)) {
+        card.append(selectRow('Antennas', [['raised', 'Kept raised (holders under them, slides in)'], ['folded', 'Folded flat (sides stay open, snaps in)']], it.device.antennas ?? 'folded', (v) => { it.device.antennas = v; schedule(); }));
+      }
     }
 
     // where it goes

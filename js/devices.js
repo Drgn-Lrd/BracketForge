@@ -36,6 +36,7 @@
  * @property {string} id
  * @property {string} name
  * @property {'switch'|'router'|'minipc'|'custom'} kind
+ * @property {'raised'|'folded'} [antennas] flat antennas kept raised (the bracket holds the sides under them) or folded flat (the sides stay open)
  * @property {{ w: number, d: number, h: number }} size
  * @property {string} sizeSource
  * @property {boolean} sizeConfirmed
@@ -124,6 +125,7 @@ const RAW = [
     id: 'glinet-slate7',
     name: 'GL.iNet Slate 7 (GL-BE3600)',
     kind: 'router',
+    antennas: 'raised',
     size: { w: 130, d: 91, h: 34 },
     sizeSource: 'GL.iNet’s product page',
     sizeConfirmed: true,
