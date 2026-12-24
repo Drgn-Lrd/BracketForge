@@ -343,8 +343,8 @@ export function buildBracket(wasm, placed, options = {}) {
     const m = o.margin;
     /** @type {Set<Side>} */
     const open = new Set();
-    const END_WALL = 16;
-    const HOLDER = 20;
+    const END_WALL = 10;
+    const HOLDER = 10;
     /** @type {Set<string>} */
     const holderVents = new Set();
     /** @type {Record<string, number[][]>} openings along each side, cut once merged */
@@ -360,9 +360,17 @@ export function buildBracket(wasm, placed, options = {}) {
           // the vents open between them
           a0 = Math.max(a0, lo + END_WALL);
           b0 = Math.min(b0, hi - END_WALL);
+          // a holder goes right up against an antenna's spot on the same side, where it grips best
+          let byAntenna = 0;
+          for (const az of P.zones) {
+            if (az.side !== z.side || az.kind !== 'antenna') continue;
+            const aa = (vert ? az.min[1] : az.min[0]) - m, ab = (vert ? az.max[1] : az.max[0]) + m;
+            if (aa >= b0 - 5 && aa <= b0 + 25) { b0 = Math.min(b0, aa - HOLDER); byAntenna++; }
+            if (ab <= a0 + 5 && ab >= a0 - 25) { a0 = Math.max(a0, ab + HOLDER); byAntenna++; }
+          }
           const L = b0 - a0;
-          const k = L >= 40 ? Math.max(1, Math.floor((L + 10) / 45)) : 0;
-          if (k) holderVents.add(z.side);
+          const k = Math.max(0, (L >= 40 ? Math.max(1, Math.floor((L + 10) / 45)) : 0) - byAntenna);
+          if (k || byAntenna) holderVents.add(z.side);
           let start = a0;
           for (let i = 1; i <= k; i++) {
             const c = a0 + (i * L) / (k + 1);
@@ -380,7 +388,7 @@ export function buildBracket(wasm, placed, options = {}) {
     }
     // A piece of wall left between two openings, or between an opening and the end of a side, that's too short to
     // stand on its own would only snap off, so it goes too. Nothing is left that doesn't rise solidly from the plate.
-    const MIN_WALL = 10;
+    const MIN_WALL = 8;
     /** @type {Record<string, number[][]>} */
     const merged = {};
     for (const side of /** @type {const} */ (['left', 'right', 'down', 'up'])) {
