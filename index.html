@@ -65,57 +65,15 @@
         <p id="pose-summary" class="small mk-muted"></p>
       </div>
     </section>
-    <section>
-      <h2>Second level</h2>
-      <p class="small mk-muted">Stack a second device in front of the first on a clip-on cradle, or put both flat on one plate.</p>
-      <div class="form">
-        <label>In front of it
-          <select id="top-kind" class="mk-input">
-            <option value="none">Nothing</option>
-            <option value="device">Another device, stacked in front</option>
-            <option value="beside">Another device, beside it on one plate</option>
-            <option value="vesa">VESA plate (for a mini PC’s VESA bracket)</option>
-          </select>
-        </label>
-        <div id="top-device" class="form" hidden>
-          <label>Device
-            <select id="top-preset" class="mk-input"></select>
-          </label>
-          <div class="row3">
-            <label>Width <input id="top-size-w" class="mk-input" type="number" min="10" max="400" step="0.1"></label>
-            <label>Depth <input id="top-size-d" class="mk-input" type="number" min="10" max="400" step="0.1"></label>
-            <label>Height <input id="top-size-h" class="mk-input" type="number" min="5" max="200" step="0.1"></label>
-          </div>
-          <label>Against the first device
-            <select id="top-wall" class="mk-input"></select>
-          </label>
-          <label>Pointing down
-            <select id="top-down" class="mk-input"></select>
-          </label>
-        </div>
-        <label id="top-vesa" hidden>Hole pattern
-          <select id="vesa" class="mk-input">
-            <option value="75,100">75 and 100 mm</option>
-            <option value="100">100 mm</option>
-            <option value="75">75 mm</option>
-          </select>
-        </label>
-        <div id="top-beside" class="row2" hidden>
-          <label>Where
-            <select id="beside-side" class="mk-input">
-              <option value="right">To the right</option>
-              <option value="left">To the left</option>
-              <option value="above">Above</option>
-              <option value="below">Below</option>
-            </select>
-          </label>
-          <label>Gap <output id="o-beside-gap"></output><input id="beside-gap" type="range" min="0" max="80" step="1" value="20"></label>
-        </div>
-        <div id="top-shift" class="row2" hidden>
-          <label>Shift right <output id="o-top-dx"></output><input id="top-dx" type="range" min="-80" max="80" step="1" value="0"></label>
-          <label>Shift up <output id="o-top-dy"></output><input id="top-dy" type="range" min="-80" max="80" step="1" value="0"></label>
-        </div>
+    <section id="more-devices">
+      <h2>More devices</h2>
+      <p class="small mk-muted">Add devices beside one on the wall (all on one printed plate) or stacked in front of one on a clip-on part. A bigger device can carry several stacked ones.</p>
+      <div id="items" class="items"></div>
+      <div class="row2">
+        <button id="add-beside" class="mk-button">Add beside on the wall</button>
+        <button id="add-stacked" class="mk-button">Add stacked in front</button>
       </div>
+    </section>
     </section>
   </aside>
 

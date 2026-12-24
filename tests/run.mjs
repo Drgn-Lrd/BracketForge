@@ -6,7 +6,7 @@ import { PRESETS, customDevice } from '../js/devices.js';
 import { place } from '../js/layout.js';
 import { buildBracket } from '../js/bracket.js';
 import { layoutOnBed, write3mf } from '../js/export3mf.js';
-import { buildAssembly } from '../js/stack.js';
+import { buildAssembly, buildLayout } from '../js/stack.js';
 import { unzipSync, strFromU8 } from '../vendor/mesh-kit/lib/fflate.js';
 
 const wasm = await Module();
@@ -109,7 +109,7 @@ for (const [baseId, topId, hold] of [['ugreen-cm953', 'glinet-slate7', 'wrap'], 
       const path = materialIn(base, [cx0 + 0.1, cy1 - 0.1, PA.min[2] + 0.1], [cx1 - 0.1, cy1 + 40, PA.max[2] + 0.4]);
       assert(path < 0.5, 'something stands in the slide-in path: ' + path.toFixed(1));
     }
-    const overVents = asm.notes.some((n) => /beside the first device’s side vents/.test(n));
+    const overVents = asm.notes.some((n) => /beside the side vents/.test(n));
     corridorsClear(base, PA, overVents);
     corridorsClear(top, PA);
     corridorsClear(top, PB);
@@ -164,6 +164,64 @@ for (const side of ['right', 'left', 'above', 'below']) for (const screws of ['h
     assert(apart > 40, 'devices too close: ' + apart.toFixed(1));
   });
 }
+function noOverlap(a, b, what) {
+  const { Manifold, Mesh } = wasm;
+  const mk = (r) => { const me = new Mesh({ numProp: 3, vertProperties: r.positions, triVerts: r.indices }); me.merge(); return new Manifold(me); };
+  const x = mk(a), y = mk(b), i = x.intersect(y);
+  const v = i.volume(); x.delete(); y.delete(); i.delete();
+  assert(v < 0.5, what + ' overlap: ' + v.toFixed(2));
+}
+const small = (name, w, d) => ({ ...customDevice(), id: 'small-' + name, name, size: { w, d, h: 20 }, features: [{ face: 'front', kind: 'ports', from: 20, to: 80, label: 'Ports', count: 2 }] });
+const dev = (d, extra) => ({ kind: 'device', device: d, wallFace: d.wallFace, downFace: d.downFace, ...extra });
+for (const screws of ['hidden', 'outside', 'plate']) {
+  test(`three on the wall, lined up (${screws})`, () => {
+    const A = byId('ugreen-cm953'), B = byId('glinet-slate7'), C = byId('netgear-gs305');
+    const asm = buildLayout(wasm, [dev(A, { level: 1 }), dev(B, { level: 1, next: 0, side: 'right', align: 'start', gap: 50 }), dev(C, { level: 1, next: 0, side: 'above', align: 'start', gap: 50 })], { screws });
+    assert(asm.parts.length === 1 && asm.placed.length === 3, 'one wall part, three devices');
+    assert(asm.base.holes.length >= 4, 'screws');
+    const [PA, PB, PC] = asm.placed;
+    assert(Math.abs(PA.min[1] - PB.min[1]) < 0.01, 'bottoms not lined up: ' + (PA.min[1] - PB.min[1]).toFixed(2));
+    assert(Math.abs(PA.min[0] - PC.min[0]) < 0.01, 'lefts not lined up');
+    for (const P of asm.placed) {
+      assert(materialIn(asm.parts[0], P.min.map((v) => v + 0.05), P.max.map((v) => v - 0.05)) < 0.5, 'something inside ' + P.device.name);
+      corridorsClear(asm.parts[0], P);
+    }
+  });
+}
+test('tops and centers line up', () => {
+  const A = byId('ugreen-cm953'), B = byId('glinet-slate7');
+  for (const [align, f] of [['end', (P) => P.max[1]], ['center', (P) => (P.min[1] + P.max[1]) / 2]]) {
+    const asm = buildLayout(wasm, [dev(A, { level: 1 }), dev(B, { level: 1, next: 0, side: 'left', align, gap: 50 })], {});
+    assert(Math.abs(f(asm.placed[0]) - f(asm.placed[1])) < 0.01, align + ' not lined up');
+  }
+});
+for (const hold of ['wrap', 'snap']) {
+  test(`two small devices stacked on one CM953 (${hold})`, () => {
+    const A = byId('ugreen-cm953');
+    const asm = buildLayout(wasm, [dev(A, { level: 1 }), dev(small('Box A', 60, 45), { level: 2, on: 0, next: null, align: 'start', alignY: 'start' }), dev(small('Box B', 60, 45), { level: 2, on: 0, next: 1, side: 'right', align: 'start', gap: 12 })], { hold });
+    assert(asm.parts.length === 2 && asm.placed.length === 3, 'wall part plus one stacked part holding two');
+    assert(asm.clips.length >= 2, 'clips');
+    const top = lifted(asm.parts[1]);
+    noOverlap(asm.parts[0], top, 'wall bracket and stacked part');
+    const [PA, P1, P2] = asm.placed;
+    assert(Math.abs(P1.min[1] - P2.min[1]) < 0.01, 'stacked bottoms not lined up');
+    for (const P of [P1, P2]) assert(materialIn(top, P.min.map((v) => v + 0.05), P.max.map((v) => v - 0.05)) < 0.5, 'something inside ' + P.device.name);
+    assert(materialIn(asm.parts[0], PA.min.map((v) => v + 0.05), PA.max.map((v) => v - 0.05)) < 0.5, 'something inside the CM953');
+    if (hold === 'wrap') {
+      const [cx0, , cx1, cy1] = asm.base.info.cavity;
+      assert(materialIn(asm.parts[0], [cx0 + 0.1, cy1 - 0.1, PA.min[2] + 0.1], [cx1 - 0.1, cy1 + 40, PA.max[2] + 0.4]) < 0.5, 'slide-in path blocked');
+    }
+  });
+}
+test('a row on the wall with a device stacked on the second one', () => {
+  const A = byId('ugreen-cm953'), B = byId('netgear-gs308'), C = byId('netgear-gs305');
+  const asm = buildLayout(wasm, [dev(A, { level: 1 }), dev(B, { level: 1, next: 0, side: 'above', align: 'center', gap: 50 }), dev(C, { level: 2, on: 1, next: null, align: 'center', alignY: 'center' })], {});
+  assert(asm.parts.length === 2 && asm.placed.length === 3, 'parts');
+  const top = lifted(asm.parts[1]);
+  noOverlap(asm.parts[0], top, 'wall plate and stacked part');
+  for (const P of asm.placed.slice(0, 2)) assert(materialIn(asm.parts[0], P.min.map((v) => v + 0.05), P.max.map((v) => v - 0.05)) < 0.5, 'inside ' + P.device.name);
+  assert(materialIn(top, asm.placed[2].min.map((v) => v + 0.05), asm.placed[2].max.map((v) => v - 0.05)) < 0.5, 'inside the GS305');
+});
 test('stack GS308 + VESA 75/100 plate', () => {
   const A = byId('netgear-gs308');
   const asm = buildAssembly(wasm, { device: A, wallFace: A.wallFace, downFace: A.downFace }, { kind: 'vesa', patterns: [75, 100], dx: 0, dy: 0 }, {});

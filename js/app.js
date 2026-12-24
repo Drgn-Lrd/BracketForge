@@ -7,7 +7,7 @@ import { saveBlob } from '../vendor/mesh-kit/src/save-file.js';
 import { PRESETS, customDevice, cloneDevice, FACES, KINDS, KIND_LABEL } from './devices.js';
 import { place, downChoices, SIDE_LABEL } from './layout.js';
 import { SCREWS } from './bracket.js';
-import { buildAssembly } from './stack.js';
+import { buildAssembly, buildLayout } from './stack.js';
 import { layoutOnBed, write3mf, bounds } from './export3mf.js';
 import { Viewer } from './viewer.js';
 
@@ -27,15 +27,8 @@ const state = {
   downFace: PRESETS[0].downFace,
   screw: 'm4',
   vesaWall: false,
-  top: {
-    kind: 'none',
-    /** @type {Device} */
-    device: cloneDevice(PRESETS.find((d) => d.id === 'glinet-slate7') ?? PRESETS[0]),
-    /** @type {Face} */
-    wallFace: 'bottom',
-    /** @type {Face} */
-    downFace: 'back',
-  },
+  /** @type {any[]} more devices; their number in the layout is their place here plus one */
+  items: [],
   /** @type {any} */
   last: null,
 };
@@ -81,7 +74,7 @@ function markEdited() {
 function fillDevice() {
   const d = state.device;
   const vw = state.vesaWall;
-  for (const el of [$('size-w').closest('.row3'), $('features').closest('section'), $('wall-face').closest('section'), $('top-kind').closest('section')]) /** @type {HTMLElement} */ (el).hidden = vw;
+  for (const el of [$('size-w').closest('.row3'), $('features').closest('section'), $('wall-face').closest('section'), $('more-devices')]) /** @type {HTMLElement} */ (el).hidden = vw;
   $('wall-vesa').hidden = !vw;
   /** @type {HTMLInputElement} */ ($('size-w')).value = String(d.size.w);
   /** @type {HTMLInputElement} */ ($('size-d')).value = String(d.size.d);
@@ -191,70 +184,194 @@ function fillPose() {
   downSel.value = state.downFace;
 }
 
-// ---------- second level
-const topKind = /** @type {HTMLSelectElement} */ ($('top-kind'));
-const topPreset = /** @type {HTMLSelectElement} */ ($('top-preset'));
-const topWall = /** @type {HTMLSelectElement} */ ($('top-wall'));
-const topDown = /** @type {HTMLSelectElement} */ ($('top-down'));
-for (const p of PRESETS) topPreset.add(new Option(p.name, p.id));
-topPreset.add(new Option('My own measurements', 'custom'));
-topPreset.value = state.top.device.id;
-topKind.addEventListener('change', () => { state.top.kind = topKind.value; fillTop(); schedule(); });
-topPreset.addEventListener('change', () => {
-  const p = PRESETS.find((d) => d.id === topPreset.value);
-  state.top.device = p ? cloneDevice(p) : customDevice();
-  state.top.wallFace = state.top.device.wallFace;
-  state.top.downFace = state.top.device.downFace;
-  fillTop();
-  schedule();
-});
-for (const k of /** @type {const} */ (['w', 'd', 'h'])) {
-  const inp = /** @type {HTMLInputElement} */ ($('top-size-' + k));
-  inp.addEventListener('input', () => {
-    const v = parseFloat(inp.value);
-    if (v > 0) { state.top.device.size[k] = v; schedule(); }
-  });
+// ---------- more devices: each one beside a device on the wall, or stacked in front of one
+const patternsText = (/** @type {string} */ v) => v.split(',').map(Number);
+$('wall-vesa-pattern').addEventListener('change', schedule);
+const shortOf = (/** @type {Device} */ d) => d.name.replace(/ \(edited\)$/, '').replace(/ \(.*\)$/, '');
+/** Name of the device at layout number g (0 = the main device). @param {number} g */
+function itemName(g) {
+  if (g === 0) return `1. ${shortOf(state.device)}`;
+  const it = state.items[g - 1];
+  return `${g + 1}. ${it.kind === 'vesa' ? 'VESA plate' : shortOf(it.device)}`;
 }
-topWall.addEventListener('change', () => {
-  state.top.wallFace = /** @type {Face} */ (topWall.value);
-  if (!downChoices(state.top.wallFace).includes(state.top.downFace)) state.top.downFace = downChoices(state.top.wallFace)[0];
-  fillTop();
+/** @param {number} g */
+const levelOf = (g) => (g === 0 ? 1 : state.items[g - 1].level);
+
+/** @param {'beside'|'stacked'} how */
+function addItem(how) {
+  const slate = PRESETS.find((d) => d.id === 'glinet-slate7') ?? PRESETS[0];
+  const device = cloneDevice(slate);
+  const base = { kind: 'device', device, wallFace: device.wallFace, downFace: device.downFace, gap: 20, dx: 0, dy: 0, patterns: '75,100' };
+  if (how === 'beside') {
+    let last = 0;
+    state.items.forEach((it, k) => { if (it.level === 1) last = k + 1; });
+    state.items.push({ ...base, level: 1, on: null, next: last, side: 'right', align: 'start', alignY: 'start' });
+  } else {
+    const on = 0;
+    let last = null;
+    state.items.forEach((it, k) => { if (it.level === 2 && it.on === on) last = k + 1; });
+    state.items.push({ ...base, level: 2, on, next: last, side: 'right', align: last == null ? 'center' : 'start', alignY: 'center', gap: 10 });
+  }
+  renderItems();
   schedule();
-});
-topDown.addEventListener('change', () => { state.top.downFace = /** @type {Face} */ (topDown.value); schedule(); });
-for (const el of [$('vesa'), $('wall-vesa-pattern')]) el.addEventListener('change', schedule);
-$('beside-side').addEventListener('change', schedule);
-$('o-beside-gap').textContent = '20 mm';
-$('beside-gap').addEventListener('input', () => { $('o-beside-gap').textContent = /** @type {HTMLInputElement} */ ($('beside-gap')).value + ' mm'; schedule(); });
-for (const id of ['top-dx', 'top-dy']) {
-  const inp = /** @type {HTMLInputElement} */ ($(id));
-  const show = () => { $('o-' + id).textContent = `${inp.value} mm`; };
-  show();
-  inp.addEventListener('input', () => { show(); schedule(); });
+}
+$('add-beside').addEventListener('click', () => addItem('beside'));
+$('add-stacked').addEventListener('click', () => addItem('stacked'));
+
+/** @param {number} g layout number of the one to remove */
+function removeItem(g) {
+  const gone = state.items[g - 1];
+  /** @type {any[]} */
+  const keepList = [];
+  const map = new Map(); // old layout number -> new
+  map.set(0, 0);
+  let n = 1;
+  const dropped = new Set([g]);
+  state.items.forEach((it, k) => {
+    const old = k + 1;
+    if (old === g) return;
+    if (it.level === 2 && dropped.has(it.on)) { dropped.add(old); return; } // its base is gone
+    map.set(old, n++);
+    keepList.push(it);
+  });
+  for (const it of keepList) {
+    if (it.next != null) {
+      if (dropped.has(it.next)) it.next = gone.next != null && map.has(gone.next) ? gone.next : (it.level === 1 ? 0 : null);
+      it.next = it.next == null ? null : map.get(it.next) ?? (it.level === 1 ? 0 : null);
+    }
+    if (it.on != null) it.on = map.get(it.on) ?? 0;
+    if (it.level === 2 && it.next == null) { it.align = it.align ?? 'center'; it.alignY = it.alignY ?? 'center'; }
+  }
+  state.items = keepList;
+  renderItems();
+  schedule();
+}
+
+/** Turn the page's list into the layout the builder takes. */
+function layoutItems() {
+  /** @type {any[]} */
+  const out = [{ kind: 'device', device: state.device, wallFace: state.wallFace, downFace: state.downFace, level: 1 }];
+  for (const it of state.items) {
+    out.push({
+      kind: it.kind, device: it.device, patterns: patternsText(it.patterns ?? '75,100'), wallFace: it.wallFace, downFace: it.downFace,
+      level: it.level, on: it.on, next: it.next, side: it.side, align: it.align, alignY: it.alignY, gap: it.gap, dx: it.dx, dy: it.dy,
+    });
+  }
+  return out;
+}
+
+/** @param {string} tag @param {Record<string, any>} [props] @param {(Node|string)[]} [kids] */
+function el(tag, props = {}, kids = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v;
+    else if (k in e) /** @type {any} */ (e)[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids);
+  return e;
+}
+/** @param {string} label @param {[string, string][]} opts @param {string} value @param {(v: string) => void} on */
+function selectRow(label, opts, value, on) {
+  const s = /** @type {HTMLSelectElement} */ (el('select', { class: 'mk-input' }));
+  for (const [v, t] of opts) s.add(new Option(t, v));
+  s.value = value;
+  s.addEventListener('change', () => on(s.value));
+  return el('label', {}, [label, s]);
+}
+/** @param {string} label @param {number} min @param {number} max @param {number} value @param {(v: number) => void} on */
+function rangeRow(label, min, max, value, on) {
+  const out = el('output', {}, [`${value} mm`]);
+  const r = /** @type {HTMLInputElement} */ (el('input', { type: 'range', min: String(min), max: String(max), step: '1', value: String(value) }));
+  r.addEventListener('input', () => { out.textContent = `${r.value} mm`; on(parseFloat(r.value)); schedule(); });
+  return el('label', {}, [label + ' ', out, r]);
+}
+
+function renderItems() {
+  const box = $('items');
+  box.textContent = '';
+  state.items.forEach((it, k) => {
+    const g = k + 1;
+    const card = el('div', { class: 'item' });
+    const rm = el('button', { class: 'mk-button x', title: 'Remove', 'aria-label': `Remove device ${g + 1}` }, ['×']);
+    rm.addEventListener('click', () => removeItem(g));
+    card.append(el('div', { class: 'item-head' }, [el('span', {}, [itemName(g)]), rm]));
+
+    // what it is
+    /** @type {[string, string][]} */
+    const presetOpts = PRESETS.map((p) => [p.id, p.name]);
+    presetOpts.push(['custom', 'My own measurements']);
+    if (it.level === 2) presetOpts.push(['vesa', 'VESA plate (for a mini PC’s VESA bracket)']);
+    card.append(selectRow('Device', presetOpts, it.kind === 'vesa' ? 'vesa' : it.device.id, (v) => {
+      if (v === 'vesa') it.kind = 'vesa';
+      else {
+        it.kind = 'device';
+        const p = PRESETS.find((d) => d.id === v);
+        it.device = p ? cloneDevice(p) : customDevice();
+        it.wallFace = it.device.wallFace;
+        it.downFace = it.device.downFace;
+      }
+      renderItems();
+      schedule();
+    }));
+    if (it.kind === 'vesa') {
+      card.append(selectRow('Hole pattern', [['75,100', '75 and 100 mm'], ['100', '100 mm'], ['75', '75 mm']], it.patterns ?? '75,100', (v) => { it.patterns = v; schedule(); }));
+    } else {
+      const sizes = el('div', { class: 'row3' });
+      for (const [key, label] of /** @type {const} */ ([['w', 'Width'], ['d', 'Depth'], ['h', 'Height']])) {
+        const inp = /** @type {HTMLInputElement} */ (el('input', { class: 'mk-input', type: 'number', min: '5', max: '400', step: '0.1', value: String(it.device.size[key]) }));
+        inp.addEventListener('input', () => { const v = parseFloat(inp.value); if (v > 0) { it.device.size[key] = v; schedule(); } });
+        sizes.append(el('label', {}, [label, ' ', inp]));
+      }
+      card.append(sizes);
+      card.append(selectRow(it.level === 1 ? 'Against the wall' : 'Against the device behind it', FACES.map((f) => [f, faceLabelFor(it.device, f)]), it.wallFace, (v) => {
+        it.wallFace = v;
+        if (!downChoices(it.wallFace).includes(it.downFace)) it.downFace = downChoices(it.wallFace)[0];
+        renderItems();
+        schedule();
+      }));
+      card.append(selectRow('Pointing down', downChoices(it.wallFace).map((f) => [f, faceLabelFor(it.device, f)]), it.downFace, (v) => { it.downFace = v; schedule(); }));
+    }
+
+    // where it goes
+    /** @type {[string, string][]} */
+    const where = [];
+    for (let j = 0; j < g; j++) if (levelOf(j) === 1) where.push([`wall:${j}`, `On the wall, beside ${itemName(j)}`]);
+    for (let j = 0; j < g; j++) if (levelOf(j) === 1) where.push([`on:${j}`, `Stacked on ${itemName(j)}`]);
+    for (let j = 1; j < g; j++) if (levelOf(j) === 2) where.push([`next:${j}`, `Stacked beside ${itemName(j)}, on ${itemName(state.items[j - 1].on)}`]);
+    const cur = it.level === 1 ? `wall:${it.next ?? 0}` : it.next == null ? `on:${it.on}` : `next:${it.next}`;
+    card.append(selectRow('Where', where, cur, (v) => {
+      const [kind, num] = v.split(':');
+      const j = Number(num);
+      if (kind === 'wall') { it.level = 1; it.on = null; it.next = j; }
+      else if (kind === 'on') { it.level = 2; it.on = j; it.next = null; it.align = 'center'; it.alignY = 'center'; }
+      else { it.level = 2; it.on = state.items[j - 1].on; it.next = j; it.align = 'start'; }
+      if (it.level === 1 && it.kind === 'vesa') { it.kind = 'device'; }
+      renderItems();
+      schedule();
+    }));
+    const row = el('div', { class: 'row2' });
+    if (it.next != null) {
+      row.append(selectRow('Side', [['right', 'To the right'], ['left', 'To the left'], ['above', 'Above'], ['below', 'Below']], it.side ?? 'right', (v) => { it.side = v; renderItems(); schedule(); }));
+      const lr = it.side === 'right' || it.side === 'left' || !it.side;
+      row.append(selectRow('Line up', lr ? [['start', 'Bottoms'], ['center', 'Centers'], ['end', 'Tops']] : [['start', 'Left sides'], ['center', 'Centers'], ['end', 'Right sides']], it.align ?? 'start', (v) => { it.align = v; schedule(); }));
+      card.append(row, rangeRow('Gap', 0, 80, it.gap ?? 10, (v) => { it.gap = v; }));
+    } else {
+      row.append(selectRow('Line up across', [['start', 'Left sides'], ['center', 'Centers'], ['end', 'Right sides']], it.align ?? 'center', (v) => { it.align = v; schedule(); }));
+      row.append(selectRow('Line up up and down', [['start', 'Bottoms'], ['center', 'Centers'], ['end', 'Tops']], it.alignY ?? 'center', (v) => { it.alignY = v; schedule(); }));
+      card.append(row);
+    }
+    const shift = el('div', { class: 'row2' });
+    shift.append(rangeRow('Shift right', -80, 80, it.dx ?? 0, (v) => { it.dx = v; }), rangeRow('Shift up', -80, 80, it.dy ?? 0, (v) => { it.dy = v; }));
+    card.append(shift);
+    box.append(card);
+  });
 }
 
 /** @param {Device} d @param {Face} f */
 function faceLabelFor(d, f) {
   const kinds = [...new Set(d.features.filter((x) => x.face === f).map((x) => KIND_LABEL[x.kind].toLowerCase()))];
   return FACE_LABEL[f] + (kinds.length ? ` (${kinds.join(', ')})` : '');
-}
-
-function fillTop() {
-  const t = state.top;
-  topKind.value = t.kind;
-  $('top-device').hidden = t.kind !== 'device' && t.kind !== 'beside';
-  $('top-beside').hidden = t.kind !== 'beside';
-  $('top-vesa').hidden = t.kind !== 'vesa';
-  $('top-shift').hidden = t.kind === 'none';
-  /** @type {HTMLInputElement} */ ($('top-size-w')).value = String(t.device.size.w);
-  /** @type {HTMLInputElement} */ ($('top-size-d')).value = String(t.device.size.d);
-  /** @type {HTMLInputElement} */ ($('top-size-h')).value = String(t.device.size.h);
-  topWall.textContent = '';
-  for (const f of FACES) topWall.add(new Option(faceLabelFor(t.device, f), f));
-  topWall.value = t.wallFace;
-  topDown.textContent = '';
-  for (const f of downChoices(t.wallFace)) topDown.add(new Option(faceLabelFor(t.device, f), f));
-  topDown.value = t.downFace;
 }
 
 // ---------- bracket options
@@ -339,16 +456,7 @@ function rebuild() {
     const base = state.vesaWall
       ? { device: null, wallFace: /** @type {Face} */ ('bottom'), downFace: /** @type {Face} */ ('front'), patterns: patternsOf('wall-vesa-pattern') }
       : { device: d, wallFace: state.wallFace, downFace: state.downFace };
-    const dx = parseFloat(/** @type {HTMLInputElement} */ ($('top-dx')).value);
-    const dy = parseFloat(/** @type {HTMLInputElement} */ ($('top-dy')).value);
-    const t = state.top;
-    /** @type {any} */
-    const top = state.vesaWall || t.kind === 'none' ? null
-      : t.kind === 'vesa' ? { kind: 'vesa', patterns: patternsOf('vesa'), dx, dy }
-      : t.kind === 'beside'
-        ? { kind: 'beside', device: t.device, wallFace: t.wallFace, downFace: t.downFace, dx, dy, side: /** @type {any} */ ($('beside-side')).value, gap: parseFloat(/** @type {HTMLInputElement} */ ($('beside-gap')).value) }
-        : { kind: 'device', device: t.device, wallFace: t.wallFace, downFace: t.downFace, dx, dy };
-    const asm = buildAssembly(wasm, base, top, o);
+    const asm = state.vesaWall ? buildAssembly(wasm, base, null, o) : buildLayout(wasm, layoutItems(), o);
     state.last = { asm, o };
     viewer.update(asm, asm.placed);
     showResult(asm, o);
@@ -386,7 +494,7 @@ function showResult(asm, o) {
     if (by.ports || by.power) parts.push(`cables exit ${[...new Set([...(by.ports ?? []), ...(by.power ?? [])])].join(' and ')}`);
     if (by.antenna) parts.push(`antennas ${[...new Set(by.antenna)].join(' and ')}`);
     if (by.vent) parts.push(`vents ${[...new Set(by.vent)].join(' and ')}`);
-    const who = asm.placed.length > 1 ? (i === 0 ? 'First device: ' : 'Second device: ') : '';
+    const who = asm.placed.length > 1 ? `${shortOf(placed.device)}: ` : '';
     if (parts.length) li('ok', who + (parts.join('; ') + '. Those sides are left open.').replace(/^./, (c) => (who ? c : c.toUpperCase())));
     if (!placed.device.sizeConfirmed) li('warn', `${placed.device.name}: the size isn’t confirmed by the maker, so measure it before printing.`);
     if (placed.zones.some((z) => z.side === 'wall' && z.kind !== 'vent')) li('warn', `${who}something other than vents is on the face against the wall.`);
@@ -401,7 +509,7 @@ function showResult(asm, o) {
 $('btn-export').addEventListener('click', async () => {
   if (!state.last) return;
   const { asm } = state.last;
-  const title = state.vesaWall ? 'VESA wall plate' : state.top.kind === 'beside' ? asm.parts[0].name : `${state.device.name.replace(/ \(edited\)$/, '')} bracket`;
+  const title = state.vesaWall ? 'VESA wall plate' : state.items.length ? asm.parts[0].name.replace(/ wall (plate|bracket)$/, ' mount') : `${state.device.name.replace(/ \(edited\)$/, '')} bracket`;
   const slug = (/** @type {string} */ n) => n.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const all = asm.parts.map((/** @type {any} */ p) => ({ name: p.name, positions: p.positions, indices: p.indices }));
   const together = layoutOnBed(all, BED);
@@ -423,9 +531,9 @@ $('btn-export').addEventListener('click', async () => {
 // ---------- keep settings across a page reload (inside a Claude artifact)
 function snapshotState() {
   const vals = {};
-  for (const el of document.querySelectorAll('.side input[type=range], #ear-axis, #vesa, #wall-vesa-pattern')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
+  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
   const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
-  return { preset: presetSel.value, vesaWall: state.vesaWall, top: state.top, device: state.device, wallFace: state.wallFace, downFace: state.downFace, screw: state.screw, vals, screws: radio('screws'), hold: radio('hold') };
+  return { preset: presetSel.value, vesaWall: state.vesaWall, items: state.items, device: state.device, wallFace: state.wallFace, downFace: state.downFace, screw: state.screw, vals, screws: radio('screws'), hold: radio('hold') };
 }
 /** @param {any} d */
 function restoreState(d) {
@@ -433,7 +541,7 @@ function restoreState(d) {
   presetSel.value = d.preset;
   state.device = d.device;
   state.vesaWall = !!d.vesaWall;
-  if (d.top) { state.top = d.top; topPreset.value = d.top.device.id; }
+  if (Array.isArray(d.items)) state.items = d.items;
   state.wallFace = d.wallFace;
   state.downFace = d.downFace;
   state.screw = d.screw;
@@ -452,11 +560,11 @@ try { hot?.snapshot?.(snapshotState); } catch { /* not in an artifact */ }
 
 // ---------- start
 fillDevice();
-fillTop();
+renderItems();
 applyTheme();
 if (hot?.ready) {
   try {
-    hot.ready((/** @type {any} */ data) => { restoreState(data); fillDevice(); fillTop(); schedule(); });
+    hot.ready((/** @type {any} */ data) => { restoreState(data); fillDevice(); renderItems(); schedule(); });
   } catch { /* ignore */ }
 }
 $('busy').hidden = false;

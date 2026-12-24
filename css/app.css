@@ -77,3 +77,9 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 }
 .form label.check { display: flex; align-items: center; gap: .45rem; color: var(--text); font-size: .9rem; }
 .form label.check input { accent-color: var(--accent); }
+
+.items { display: grid; gap: .6rem; margin-bottom: .6rem; }
+.item { display: grid; gap: .45rem; padding: .55rem; border-radius: 8px; background: var(--raised); }
+.item-head { display: flex; align-items: center; gap: .4rem; font-weight: 600; font-size: .9rem; }
+.item-head span { flex: 1; }
+.item .x { padding: .2em .55em; }

@@ -30,15 +30,17 @@ It runs entirely in your browser: nothing is uploaded.
   the antennas shown raised, and a view of the bracket as it lies on the bed. Colors are picked to stay apart for
   color-blind eyes (neon green bracket, light blue vents and air flow, magenta cables, white antennas), and each
   entry in the legend shows or hides that kind.
-- **Second level:** another device in front of the first (like a travel router in front of a switch), turned its own
-  way, or a VESA 75/100 plate for a mini PC's own VESA bracket, with M4 nut pockets on the back. The second level
-  prints as its own part. When it fits across the wall bracket, it presses on and thin clips beside the bracket's
-  walls snap over its edges: no posts and no screws, and the four wall screws carry everything. Clips never
-  stand at the top end, so the first device still slides in and out with the top part on. When the second level
-  reaches past the wall bracket, it still rests on it, and the clips come up through slots in its plate into
-  shallow pockets below its device. It can be shifted left, right, up or down.
-- **Side by side on one plate:** two devices flat on the wall, to the left, right, above or below each other, each
-  in its own cradle on one printed back plate with 4 wall screws. A gap slider leaves room for plugs between them.
+- **Any number of devices:** add devices beside one on the wall (to the right, left, above or below) or stacked in
+  front of one. Every wall device sits on one printed back plate that carries the wall screws; empty corners stay
+  open. Stacked devices on the same wall device share one clip-on part, so a bigger device can carry several smaller
+  ones. Each added device lines up with the one it's next to (bottoms, centers or tops; left sides, centers or right
+  sides), or with the device it stacks on, and can be shifted from there. A gap slider leaves room for plugs, and the
+  page warns when ports or antennas face a neighbour too closely, or when devices overlap.
+- **Stacked parts:** each prints on its own, rests on the wall bracket, and thin clips beside the bracket's walls snap
+  over it: no posts and no screws, and the wall screws carry everything. Clips never stand at a wall device's top
+  end, so it still slides in and out with the stacked part on. Where a stacked part reaches past the wall bracket,
+  the clips come up through slots in its plate into shallow pockets below its devices. A VESA 75/100 plate (for a
+  mini PC's own VESA bracket, with M4 nut pockets) can be stacked the same way.
 - **VESA plate on the wall:** a plain wall plate with 75/100 holes, M4 nut pockets and countersunk wall screws.
 - **3MF export:** every part laid flat on a 270 mm bed (Snapmaker U1 size), wall side down, so it prints without
   supports. Parts that don't share one bed are saved as separate files.
