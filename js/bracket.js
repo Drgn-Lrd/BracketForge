@@ -13,7 +13,7 @@
 
 /**
  * @typedef {object} BracketOptions
- * @property {'hidden'|'outside'|'plate'} screws where the screws go
+ * @property {'hidden'|'outside'|'plate'|'none'} screws where the screws go
  * @property {'wrap'|'snap'} hold full wrap (slide in from the top) or snap in
  * @property {'auto'|'x'|'y'} earAxis which sides get ears or the extended plate
  * @property {number} fit gap around the device, each side
@@ -25,6 +25,11 @@
  * @property {number} screwD screw clearance hole
  * @property {number} headD countersink diameter at the surface (0 = plain hole)
  * @property {number} extend how far the extended plate reaches past the walls
+ * @property {number[]} [plateRect] plate outline [x0, y0, x1, y1] in place of the usual one (stacked parts)
+ * @property {{ x: number, y: number, size: number, top: number }[]} [posts] columns from the plate up to `top`,
+ *   each with a pilot hole in its top for an M3 or #4 screw
+ * @property {number[][]} [topHoles] countersunk M3 holes through the plate, from the device side
+ * @property {number[][]} [windows] extra openings through the plate [x0, y0, x1, y1]
  */
 
 /** @type {BracketOptions} */
@@ -62,7 +67,7 @@ const EPS = 0.01;
  * @property {number[]} max
  * @property {number} volume mm3
  * @property {string[]} notes plain-language notes about the result
- * @property {{ cavity: number[], top: number, lipTop: number, open: Side[] }} info
+ * @property {{ cavity: number[], outer: number[], top: number, lipTop: number, open: Side[] }} info
  */
 
 /**
@@ -115,7 +120,8 @@ export function buildBracket(wasm, placed, options = {}) {
 
     // ---- plate outline
     let px0 = ox0, px1 = ox1, py0 = oy0, py1 = oy1;
-    if (o.screws === 'plate') {
+    if (o.plateRect) [px0, py0, px1, py1] = o.plateRect;
+    else if (o.screws === 'plate') {
       if (earAxis === 'x') { px0 -= o.extend; px1 += o.extend; } else { py0 -= o.extend; py1 += o.extend; }
     }
     /** @type {any[]} */
@@ -152,10 +158,10 @@ export function buildBracket(wasm, placed, options = {}) {
     if (o.screws === 'plate') {
       for (const sgn of [-1, 1]) {
         if (earAxis === 'x') {
-          const x = sgn < 0 ? (px0 + ox0) / 2 : (px1 + ox1) / 2;
+          const x = sgn < 0 ? px0 + o.headD / 2 + 4 : px1 - o.headD / 2 - 4;
           for (const f of [0.22, 0.78]) holes.push([x, py0 + (py1 - py0) * f]);
         } else {
-          const y = sgn < 0 ? (py0 + oy0) / 2 : (py1 + oy1) / 2;
+          const y = sgn < 0 ? py0 + o.headD / 2 + 4 : py1 - o.headD / 2 - 4;
           for (const f of [0.22, 0.78]) holes.push([px0 + (px1 - px0) * f, y]);
         }
       }
@@ -308,6 +314,13 @@ export function buildBracket(wasm, placed, options = {}) {
       }
     }
 
+    for (const [x, y] of o.topHoles ?? []) {
+      cut.push(keep(Manifold.cylinder(o.plate + 2, 1.7, 1.7, SEG).translate([x, y, -1])));
+      cut.push(keep(Manifold.cylinder(1.6 + EPS, 1.7, 3.3, SEG).translate([x, y, o.plate - 1.6])));
+      cut.push(keep(Manifold.cylinder(lipTop + 1, 3.3, 3.3, SEG).translate([x, y, o.plate])));
+    }
+    for (const [x0, y0, x1, y1] of o.windows ?? []) cut.push(box([x0, y0, -1], [x1, y1, o.plate + 1]));
+
     if (cut.length) part = keep(part.subtract(keep(Manifold.union(cut))));
     // ears and lip pieces can end up as loose islands after cutting; keep only pieces that touch the plate
     const pieces = keep(part.decompose());
@@ -324,6 +337,14 @@ export function buildBracket(wasm, placed, options = {}) {
     if (dropped) notes.push(`${dropped} small loose piece${dropped > 1 ? 's were' : ' was'} left after cutting the openings and removed.`);
     part = kept.length === 1 ? kept[0] : keep(Manifold.union(kept));
 
+    // ---- posts for a stacked part (added after the openings are cut, so they stay whole)
+    if (o.posts?.length) {
+      const cols = o.posts.map((q) => rbox(q.x - q.size / 2, q.y - q.size / 2, q.x + q.size / 2, q.y + q.size / 2, 0, q.top, 1.5));
+      part = keep(Manifold.union([part, ...cols]));
+      const pilots = o.posts.map((q) => keep(Manifold.cylinder(15, 1.3, 1.3, SEG).translate([q.x, q.y, q.top - 14])));
+      part = keep(part.subtract(keep(Manifold.union(pilots))));
+    }
+
     const mesh = part.getMesh();
     const np = mesh.numProp;
     const V = mesh.vertProperties.length / np;
@@ -338,7 +359,7 @@ export function buildBracket(wasm, placed, options = {}) {
       max: [bb.max[0], bb.max[1], bb.max[2]],
       volume: part.volume(),
       notes,
-      info: { cavity: [cx0, cy0, cx1, cy1], top: zt, lipTop, open: [...open] },
+      info: { cavity: [cx0, cy0, cx1, cy1], outer: [ox0, oy0, ox1, oy1], top: zt, lipTop, open: [...open] },
     };
   } finally {
     for (const t of trash) {
