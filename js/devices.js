@@ -24,6 +24,7 @@
  * @property {string} [label]
  * @property {number} [count] number of ports, for the preview model
  * @property {number} [length] antenna length in mm, for the preview model
+ * @property {'back'|'front'|'left'|'right'|'top'|'bottom'} [hinge] which end of a folded antenna it swings up from (back by default)
  * @property {number} [vfrom] top and bottom faces only: front-to-back start, percent (defaults to `from`)
  * @property {number} [vto] top and bottom faces only: front-to-back end, percent (defaults to `to`)
  */
@@ -124,12 +125,12 @@ const RAW = [
     size: { w: 130, d: 91, h: 34 },
     sizeSource: 'GL.iNet’s product page',
     sizeConfirmed: true,
-    note: 'Ports are all on the back. The two antennas fold along the sides; where they hinge is estimated.',
+    note: 'Ports are all on the back. The two antennas hinge at the back corners, fold forward along the sides, and stand straight up when raised (from your photo).',
     weight: 0.295,
     features: [
       { face: 'back', kind: 'ports', from: 5, to: 95, label: 'WAN, LAN, USB-A, USB-C power', count: 2 },
-      { face: 'left', kind: 'antenna', from: 8, to: 92, label: 'Antenna', length: 80 },
-      { face: 'right', kind: 'antenna', from: 8, to: 92, label: 'Antenna', length: 80 },
+      { face: 'left', kind: 'antenna', from: 8, to: 92, label: 'Antenna', length: 80, hinge: 'back' },
+      { face: 'right', kind: 'antenna', from: 8, to: 92, label: 'Antenna', length: 80, hinge: 'back' },
       { face: 'front', kind: 'screen', from: 20, to: 80, label: 'Touchscreen' },
     ],
     wallFace: 'bottom',

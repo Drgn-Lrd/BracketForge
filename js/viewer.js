@@ -262,7 +262,7 @@ export class Viewer {
           patch(uc - 1.2, uc + 1.2, v0, v1, ventMat, 0.5);
         }
       } else if (ft.kind === 'antenna') {
-        // folded flat along the face, hinged at the `to` end
+        // folded flat along the face
         const len = Math.min(ft.length ?? (u1 - u0), u1 - u0);
         const rod = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), antMat);
         const a = at(u1 - len, fr.lv * 0.5, 4), b = at(u1, fr.lv * 0.5, 4);
@@ -362,7 +362,12 @@ export class Viewer {
       } else if (ft.kind === 'antenna') {
         // raised: the antenna swings up to point away from the device's bottom
         const up = new THREE.Vector3(0, 0, 1).applyMatrix3(rot).normalize();
-        const hinge = new THREE.Vector3(...[0, 1, 2].map((k) => fr.o[k] + fr.u[k] * ((Math.max(ft.from, ft.to) / 100) * fr.lu) + fr.v[k] * fr.lv * 0.5 + NORMAL[ft.face][k] * 4)).applyMatrix4(m);
+        // the hinge is at one end of the folded antenna: the back end unless the preset says otherwise
+        const ends = [ft.from, ft.to].map((t) => [0, 1, 2].map((k) => fr.o[k] + fr.u[k] * ((t / 100) * fr.lu) + fr.v[k] * fr.lv * 0.5 + NORMAL[ft.face][k] * 4));
+        const toward = ft.hinge ?? 'back';
+        const score = (/** @type {number[]} */ q) => (toward === 'back' ? q[1] : toward === 'front' ? -q[1] : toward === 'right' ? q[0] : toward === 'left' ? -q[0] : toward === 'top' ? q[2] : -q[2]);
+        const hingeLocal = score(ends[0]) >= score(ends[1]) ? ends[0] : ends[1];
+        const hinge = new THREE.Vector3(...hingeLocal).applyMatrix4(m);
         const len = ft.length ?? 80;
         const ghost = new THREE.Mesh(
           new THREE.CylinderGeometry(4, 4, len, 12),
