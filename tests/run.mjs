@@ -47,7 +47,7 @@ for (const dev of devices) {
         const inside = materialIn(r, P.min.map((v, k) => v + (k === 2 ? 0.05 : 0.05)), P.max.map((v) => v - 0.05));
         assert(inside < 0.5, `material inside the device space: ${inside.toFixed(2)} mm3`);
         // every perimeter feature has a clear path straight out (snap arms may stand over vents, and say so)
-        const armsOverVents = r.notes.some((n) => /over part of the side vents/.test(n));
+        const armsOverVents = r.notes.some((n) => /over part of the side vents|Wide holders rise from the plate/.test(n));
         for (const z of P.zones) {
           if (armsOverVents && z.kind === 'vent') continue;
           let a, b;
@@ -111,7 +111,7 @@ for (const [baseId, topId, hold] of [['ugreen-cm953', 'glinet-slate7', 'wrap'], 
       const path = materialIn(base, [cx0 + 0.1, cy1 - 0.1, PA.min[2] + 0.1], [cx1 - 0.1, cy1 + 40, PA.max[2] + 0.4]);
       assert(path < 0.5, 'something stands in the slide-in path: ' + path.toFixed(1));
     }
-    const overVents = asm.notes.some((n) => /beside the side vents|over part of the side vents/.test(n));
+    const overVents = asm.notes.some((n) => /beside the side vents|over part of the side vents|Wide holders rise from the plate/.test(n));
     corridorsClear(base, PA, overVents);
     corridorsClear(top, PA);
     corridorsClear(top, PB, overVents);
@@ -157,7 +157,7 @@ for (const side of ['right', 'left', 'above', 'below']) for (const screws of ['h
     assert(Math.abs(asm.min[2]) < 0.01, 'not on the bed');
     assert(asm.base.holes.length >= 4, 'only ' + asm.base.holes.length + ' screws');
     const [PA, PB] = asm.placed;
-    const armsOverVents = asm.notes.some((n) => /over part of the side vents/.test(n));
+    const armsOverVents = asm.notes.some((n) => /over part of the side vents|Wide holders rise from the plate/.test(n));
     for (const P of [PA, PB]) {
       const inside = materialIn(part, P.min.map((v) => v + 0.05), P.max.map((v) => v - 0.05));
       assert(inside < 0.5, 'something inside a device: ' + inside.toFixed(2));
@@ -185,9 +185,10 @@ for (const screws of ['hidden', 'outside', 'plate']) {
     const [PA, PB, PC] = asm.placed;
     assert(Math.abs(PA.min[1] - PB.min[1]) < 0.01, 'bottoms not lined up: ' + (PA.min[1] - PB.min[1]).toFixed(2));
     assert(Math.abs(PA.min[0] - PC.min[0]) < 0.01, 'lefts not lined up');
+    const solidVents = asm.notes.some((n) => /Wide holders rise from the plate|over part of the side vents/.test(n));
     for (const P of asm.placed) {
       assert(materialIn(asm.parts[0], P.min.map((v) => v + 0.05), P.max.map((v) => v - 0.05)) < 0.5, 'something inside ' + P.device.name);
-      corridorsClear(asm.parts[0], P);
+      corridorsClear(asm.parts[0], P, solidVents);
     }
   });
 }
@@ -197,6 +198,9 @@ test('Slate 7 with antennas raised slides in with side holders; folded snaps in'
   const r = buildBracket(wasm, up, { hold: 'wrap' });
   const side = materialIn(r, [up.max[0], up.min[1] + 5, up.max[2]], [up.max[0] + 6, up.min[1] + 40, up.max[2] + 4]);
   assert(side > 5, 'no side holder under the right antenna: ' + side.toFixed(1));
+  // the holder is a wall from the plate up, not a lip hanging over a window
+  const low = materialIn(r, [up.max[0], up.min[1] + 5, 4.5], [up.max[0] + 6, up.min[1] + 40, up.min[2] + 10]);
+  assert(low > 100, 'the side holder doesn\'t reach down to the plate: ' + low.toFixed(1));
   assert(!r.notes.some((n) => /snaps in instead/.test(n)), 'raised should still slide in');
   const down = place({ ...S, antennas: 'folded' }, { wallFace: S.wallFace, downFace: S.downFace, z0: 4 });
   const f = buildBracket(wasm, down, { hold: 'wrap' });

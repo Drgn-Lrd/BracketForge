@@ -343,32 +343,77 @@ export function buildBracket(wasm, placed, options = {}) {
     const m = o.margin;
     /** @type {Set<Side>} */
     const open = new Set();
+    const END_WALL = 16;
+    const HOLDER = 20;
+    /** @type {Set<string>} */
+    const holderVents = new Set();
+    /** @type {Record<string, number[][]>} openings along each side, cut once merged */
+    const spans = { left: [], right: [], down: [], up: [] };
     for (const z of P.zones) {
-      // side vents under a full wrap get a window in the wall; the lip above bridges it and keeps holding the device,
-      // as long as the bridge is short enough to print
       const vert = z.side === 'left' || z.side === 'right';
-      const span = (vert ? z.max[1] - z.min[1] : z.max[0] - z.min[0]) + 2 * m;
-      const windowOnly = hold === 'wrap' && z.kind === 'vent' && z.side !== 'out' && z.side !== 'wall' && span <= 70;
-      const zTop = windowOnly ? zt + EPS : top;
-      // an opening that nearly reaches the end of a side runs out to the end, so no thin sliver of wall is left there
-      const y0 = z.min[1] - m < cy0 + 6 ? oy0 - 1 : z.min[1] - m, y1 = z.max[1] + m > cy1 - 6 ? oy1 + 1 : z.max[1] + m;
-      const x0 = z.min[0] - m < cx0 + 6 ? ox0 - 1 : z.min[0] - m, x1 = z.max[0] + m > cx1 - 6 ? ox1 + 1 : z.max[0] + m;
-      if (windowOnly) {
-        if (z.side === 'left') cut.push(box([ox0 - 1, y0, o.plate], [cx0 + EPS, y1, zTop]));
-        else if (z.side === 'right') cut.push(box([cx1 - EPS, y0, o.plate], [ox1 + 1, y1, zTop]));
-        else if (z.side === 'down') cut.push(box([x0, oy0 - 1, o.plate], [x1, cy0 + EPS, zTop]));
-        else if (z.side === 'up') cut.push(box([x0, cy1 - EPS, o.plate], [x1, oy1 + 1, zTop]));
+      if (vert || z.side === 'down' || z.side === 'up') {
+        const lo = vert ? cy0 : cx0, hi = vert ? cy1 : cx1;
+        let a0 = (vert ? z.min[1] : z.min[0]) - m, b0 = (vert ? z.max[1] : z.max[0]) + m;
+        if (hold === 'wrap' && z.kind === 'vent') {
+          // vents along a side keep wide holders, like the clips at the corners: a solid stretch of wall rising from
+          // the plate with the lip over the device's edge, at each end of the side and spaced along the vents, with
+          // the vents open between them
+          a0 = Math.max(a0, lo + END_WALL);
+          b0 = Math.min(b0, hi - END_WALL);
+          const L = b0 - a0;
+          const k = L >= 40 ? Math.max(1, Math.floor((L + 10) / 45)) : 0;
+          if (k) holderVents.add(z.side);
+          let start = a0;
+          for (let i = 1; i <= k; i++) {
+            const c = a0 + (i * L) / (k + 1);
+            if (c - HOLDER / 2 - start >= 8) spans[z.side].push([start, c - HOLDER / 2]);
+            start = c + HOLDER / 2;
+          }
+          if (b0 - start >= 8) spans[z.side].push([start, b0]);
+        } else spans[z.side].push([a0, b0]);
         open.add(z.side);
         continue;
       }
-      if (z.side === 'left') cut.push(box([ox0 - 1, y0, o.plate], [cx0 + o.lip + 1, y1, top]));
-      else if (z.side === 'right') cut.push(box([cx1 - o.lip - 1, y0, o.plate], [ox1 + 1, y1, top]));
-      else if (z.side === 'down') cut.push(box([x0, oy0 - 1, o.plate], [x1, cy0 + o.lip + 1, top]));
-      else if (z.side === 'up') cut.push(box([x0, cy1 - o.lip - 1, o.plate], [x1, oy1 + 1, top]));
-      else if (z.side === 'out') cut.push(box([Math.max(z.min[0] - m, cx0), Math.max(z.min[1] - m, cy0), zt - EPS], [Math.min(z.max[0] + m, cx1), Math.min(z.max[1] + m, cy1), top]));
+      if (z.side === 'out') cut.push(box([Math.max(z.min[0] - m, cx0), Math.max(z.min[1] - m, cy0), zt - EPS], [Math.min(z.max[0] + m, cx1), Math.min(z.max[1] + m, cy1), top]));
       else if (z.side === 'wall') { if (o.ventWindows) cut.push(box([z.min[0], z.min[1], -1], [z.max[0], z.max[1], o.plate + 1])); }
       open.add(z.side);
     }
+    // A piece of wall left between two openings, or between an opening and the end of a side, that's too short to
+    // stand on its own would only snap off, so it goes too. Nothing is left that doesn't rise solidly from the plate.
+    const MIN_WALL = 10;
+    /** @type {Record<string, number[][]>} */
+    const merged = {};
+    for (const side of /** @type {const} */ (['left', 'right', 'down', 'up'])) {
+      merged[side] = [];
+      for (const [a, b] of spans[side].sort((p, q) => p[0] - q[0])) {
+        const last = merged[side][merged[side].length - 1];
+        if (last && a - last[1] < MIN_WALL) last[1] = Math.max(last[1], b);
+        else merged[side].push([a, b]);
+      }
+    }
+    // a corner piece stands firm when the wall round the corner is there; with a wrap the top end is open
+    const ends = { left: [cy0, cy1], right: [cy0, cy1], down: [cx0, cx1], up: [cx0, cx1] };
+    const across = { left: ['down', 'up'], right: ['down', 'up'], down: ['left', 'right'], up: ['left', 'right'] };
+    const cornerAt = { left: 0, right: 1, down: 0, up: 1 }; // which end of the perpendicular side this side meets
+    // only the open top end of a wrap leaves a corner piece standing alone; any other corner is an L with the wall
+    // round the corner, which stands firm
+    const wallGoneNear = (/** @type {string} */ side, /** @type {number} */ endIdx) => side === 'up' && hold === 'wrap' && endIdx >= 0;
+    for (const side of /** @type {const} */ (['left', 'right', 'down', 'up'])) {
+      const [lo, hi] = ends[side];
+      const vert = side === 'left' || side === 'right';
+      const outerLo = vert ? oy0 - 1 : ox0 - 1, outerHi = vert ? oy1 + 1 : ox1 + 1;
+      for (const sp of merged[side]) {
+        if (sp[0] - lo < MIN_WALL && wallGoneNear(across[side][0], cornerAt[side])) sp[0] = outerLo;
+        if (hi - sp[1] < MIN_WALL && wallGoneNear(across[side][1], cornerAt[side])) sp[1] = outerHi;
+        if (sp[0] - lo < 2) sp[0] = Math.min(sp[0], outerLo);
+        if (hi - sp[1] < 2) sp[1] = Math.max(sp[1], outerHi);
+        if (side === 'left') cut.push(box([ox0 - 1, sp[0], o.plate], [cx0 + o.lip + 1, sp[1], top]));
+        else if (side === 'right') cut.push(box([cx1 - o.lip - 1, sp[0], o.plate], [ox1 + 1, sp[1], top]));
+        else if (side === 'down') cut.push(box([sp[0], oy0 - 1, o.plate], [sp[1], cy0 + o.lip + 1, top]));
+        else cut.push(box([sp[0], cy1 - o.lip - 1, o.plate], [sp[1], oy1 + 1, top]));
+      }
+    }
+    if (holderVents.size) notes.push(`Wide holders rise from the plate across the ${[...holderVents].map((sd) => (sd === 'left' || sd === 'right' ? sd + ' side' : sd === 'down' ? 'bottom' : 'top')).join(' and ')} vents to grip the device; the vents stay open between them.`);
 
     // ---- screw holes (countersunk from the side the screw goes in)
     for (const [x, y, slot = 0] of holes) {
