@@ -8,7 +8,7 @@ It runs entirely in your browser: nothing is uploaded.
 ## What works now (milestone 1)
 
 - **Presets:** UGREEN CM953, Netgear GS308 and GS305, TP-Link TL-SG108, GL.iNet Slate 7, Beelink EQi12 and SER8,
-  and Minisforum AI X1 Pro. Each one says where its size came from. Every number can be edited,
+  and Minisforum M1 Pro and AI X1 Pro. Each one says where its size came from. Every number can be edited,
   or start from your own measurements.
 - **Ports, antennas and vents:** each is a stretch of a face the bracket keeps open. Walls and lips are cut away
   there, so a bracket can't block a cable, an antenna or the air flow. Vents on the face against the wall get a
@@ -41,6 +41,7 @@ It runs entirely in your browser: nothing is uploaded.
 | GL.iNet Slate 7 (GL-BE3600) | 130 × 91 × 34 | GL.iNet |
 | Beelink EQi12 | 126 × 126 × 44.2 | spec listings |
 | Beelink SER8 | 134.87 × 134.87 × 44.7 | spec listing |
+| Minisforum M1 Pro | 128 × 126 × 52 | Minisforum |
 | Minisforum AI X1 Pro | 195 × 195 × 47.5 | PCWorld review |
 
 Where ports sit along each face is estimated from photos, so check a preset against your device.
