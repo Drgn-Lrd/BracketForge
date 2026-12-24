@@ -1,0 +1,325 @@
+/**
+ * Builds the bracket as one solid with Manifold. Coordinates are wall coordinates
+ * (X right, Y up, Z out of the wall), which is also how it prints: the wall side
+ * goes on the bed, so the plate and the screw holes need no supports.
+ *
+ * Every part of a device face that has ports, power, antennas, vents or a screen
+ * is cut out of the walls and lips that would cover it, so the bracket can't
+ * block a cable, an antenna or the air flow.
+ */
+
+/** @typedef {import('./layout.js').Placed} Placed */
+/** @typedef {import('./layout.js').Side} Side */
+
+/**
+ * @typedef {object} BracketOptions
+ * @property {'hidden'|'outside'|'plate'} screws where the screws go
+ * @property {'wrap'|'snap'} hold full wrap (slide in from the top) or snap in
+ * @property {'auto'|'x'|'y'} earAxis which sides get ears or the extended plate
+ * @property {number} fit gap around the device, each side
+ * @property {number} wall wall thickness
+ * @property {number} plate plate thickness
+ * @property {number} lip how far a wrap lip reaches over the device's face
+ * @property {number} snap how far a snap lip reaches over it
+ * @property {number} margin extra room around ports and antennas
+ * @property {number} screwD screw clearance hole
+ * @property {number} headD countersink diameter at the surface (0 = plain hole)
+ * @property {number} extend how far the extended plate reaches past the walls
+ */
+
+/** @type {BracketOptions} */
+export const DEFAULTS = {
+  screws: 'hidden',
+  hold: 'wrap',
+  earAxis: 'auto',
+  fit: 0.4,
+  wall: 3,
+  plate: 4,
+  lip: 2.5,
+  snap: 1.2,
+  margin: 2,
+  screwD: 4.5,
+  headD: 8.5,
+  extend: 22,
+};
+
+export const SCREWS = {
+  m4: { label: '#8 or M4 flat head', screwD: 4.5, headD: 8.5 },
+  m35: { label: '#6 or M3.5 flat head', screwD: 4, headD: 7.5 },
+  m5: { label: '#10 or M5 flat head', screwD: 5.5, headD: 10 },
+  pan4: { label: '#8 or M4 pan head (no countersink)', screwD: 4.5, headD: 0 },
+};
+
+const SEG = 48;
+const EPS = 0.01;
+
+/**
+ * @typedef {object} BracketResult
+ * @property {Float32Array} positions
+ * @property {Uint32Array} indices
+ * @property {number[][]} holes screw positions [x, y] in wall coords
+ * @property {number[]} min
+ * @property {number[]} max
+ * @property {number} volume mm3
+ * @property {string[]} notes plain-language notes about the result
+ * @property {{ cavity: number[], top: number, lipTop: number, open: Side[] }} info
+ */
+
+/**
+ * @param {any} wasm loaded Manifold module
+ * @param {Placed} placed
+ * @param {Partial<BracketOptions>} [options]
+ * @returns {BracketResult}
+ */
+export function buildBracket(wasm, placed, options = {}) {
+  const o = { ...DEFAULTS, ...options };
+  const { Manifold, CrossSection } = wasm;
+  /** @type {any[]} */
+  const trash = [];
+  /** @template T @param {T} m @returns {T} */
+  const keep = (m) => (trash.push(m), m);
+  /** @param {number[]} a @param {number[]} b */
+  const box = (a, b) => keep(Manifold.cube([b[0] - a[0], b[1] - a[1], b[2] - a[2]]).translate(a));
+  /** rounded rectangle, extruded from z0 to z1 */
+  const rbox = (/** @type {number} */ x0, /** @type {number} */ y0, /** @type {number} */ x1, /** @type {number} */ y1, /** @type {number} */ z0, /** @type {number} */ z1, /** @type {number} */ r) => {
+    const rr = Math.max(0.01, Math.min(r, (x1 - x0) / 2 - 0.01, (y1 - y0) / 2 - 0.01));
+    const cs = keep(CrossSection.square([x1 - x0 - 2 * rr, y1 - y0 - 2 * rr]));
+    const off = keep(cs.offset(rr, 'Round', 2, SEG));
+    const ex = keep(off.extrude(z1 - z0));
+    return keep(ex.translate([x0 + rr, y0 + rr, z0]));
+  };
+  /** @param {number[][]} pts */
+  const hull = (pts) => keep(Manifold.hull(pts));
+  const notes = [];
+
+  try {
+    const P = placed;
+    const cx0 = P.min[0] - o.fit, cx1 = P.max[0] + o.fit;
+    const cy0 = P.min[1] - o.fit, cy1 = P.max[1] + o.fit;
+    const zt = P.max[2] + o.fit; // underside of the lips
+    const lipT = 2;
+    const lipTop = zt + lipT;
+    const ox0 = cx0 - o.wall, ox1 = cx1 + o.wall, oy0 = cy0 - o.wall, oy1 = cy1 + o.wall;
+
+    // How much of each side must stay open, to choose ear sides and snap sides.
+    /** @type {Record<string, number>} */
+    const blocked = { left: 0, right: 0, down: 0, up: 0 };
+    for (const z of P.zones) {
+      if (z.side === 'left' || z.side === 'right') blocked[z.side] += z.max[1] - z.min[1];
+      if (z.side === 'down' || z.side === 'up') blocked[z.side] += z.max[0] - z.min[0];
+    }
+    const lenX = cx1 - cx0, lenY = cy1 - cy0;
+    const fracX = (blocked.left + blocked.right) / (2 * lenY); // share of the left and right sides that's open
+    const fracY = (blocked.down + blocked.up) / (2 * lenX);
+    const earAxis = o.earAxis === 'auto' ? (fracX <= fracY ? 'x' : 'y') : o.earAxis;
+
+    // ---- plate outline
+    let px0 = ox0, px1 = ox1, py0 = oy0, py1 = oy1;
+    if (o.screws === 'plate') {
+      if (earAxis === 'x') { px0 -= o.extend; px1 += o.extend; } else { py0 -= o.extend; py1 += o.extend; }
+    }
+    /** @type {any[]} */
+    const solids = [];
+    solids.push(rbox(px0, py0, px1, py1, 0, o.plate, o.screws === 'plate' ? 6 : 3));
+
+    // ---- ears
+    /** @type {number[][]} */
+    const holes = [];
+    const earLen = Math.max(14, o.headD + 7);
+    const earW = Math.max(20, o.headD + 12);
+    if (o.screws === 'outside') {
+      const along = earAxis === 'x' ? lenY : lenX;
+      const count = along > 110 ? 2 : 1;
+      for (const sgn of [-1, 1]) {
+        for (let i = 0; i < count; i++) {
+          const t = count === 1 ? 0 : (i === 0 ? -1 : 1) * (along / 2 - earW / 2 - 4);
+          if (earAxis === 'x') {
+            const xe = sgn < 0 ? ox0 : ox1;
+            const xa = sgn < 0 ? xe - earLen : xe - 5, xb = sgn < 0 ? xe + 5 : xe + earLen;
+            const yc = (cy0 + cy1) / 2 + t;
+            solids.push(rbox(xa, yc - earW / 2, xb, yc + earW / 2, 0, o.plate, earW / 2 - 0.5));
+            holes.push([xe + sgn * (earLen / 2 + 0.5), yc]);
+          } else {
+            const ye = sgn < 0 ? oy0 : oy1;
+            const ya = sgn < 0 ? ye - earLen : ye - 5, yb = sgn < 0 ? ye + 5 : ye + earLen;
+            const xc = (cx0 + cx1) / 2 + t;
+            solids.push(rbox(xc - earW / 2, ya, xc + earW / 2, yb, 0, o.plate, earW / 2 - 0.5));
+            holes.push([xc, ye + sgn * (earLen / 2 + 0.5)]);
+          }
+        }
+      }
+    }
+    if (o.screws === 'plate') {
+      for (const sgn of [-1, 1]) {
+        if (earAxis === 'x') {
+          const x = sgn < 0 ? (px0 + ox0) / 2 : (px1 + ox1) / 2;
+          for (const f of [0.22, 0.78]) holes.push([x, py0 + (py1 - py0) * f]);
+        } else {
+          const y = sgn < 0 ? (py0 + oy0) / 2 : (py1 + oy1) / 2;
+          for (const f of [0.22, 0.78]) holes.push([px0 + (px1 - px0) * f, y]);
+        }
+      }
+    }
+
+    // ---- plate windows for vents on the wall face
+    const windows = P.zones.filter((z) => z.side === 'wall');
+    const inWindow = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ pad) =>
+      windows.some((w) => x > w.min[0] - pad && x < w.max[0] + pad && y > w.min[1] - pad && y < w.max[1] + pad);
+
+    // ---- hidden screws under the device
+    if (o.screws === 'hidden' || o.screws === 'plate') {
+      const inset = Math.max(o.headD / 2 + 4, 9);
+      const ix0 = cx0 + inset, ix1 = cx1 - inset, iy0 = cy0 + inset, iy1 = cy1 - inset;
+      /** @type {number[][]} */
+      let cand = [];
+      if (ix1 - ix0 > 30 && iy1 - iy0 > 30) cand = [[ix0, iy0], [ix1, iy1], [ix1, iy0], [ix0, iy1]];
+      else if (ix1 - ix0 >= iy1 - iy0) cand = [[ix0, (cy0 + cy1) / 2], [ix1, (cy0 + cy1) / 2]];
+      else cand = [[(cx0 + cx1) / 2, iy0], [(cx0 + cx1) / 2, iy1]];
+      cand = cand.filter(([x, y]) => !inWindow(x, y, o.headD / 2 + 2));
+      const want = o.screws === 'plate' ? 2 : (P.device.weight ?? 0.5) > 0.8 ? 4 : 2;
+      holes.push(...cand.slice(0, want));
+      if (cand.length === 0) notes.push('The vent window leaves no room for screws under the device, so pick ears or the extended plate.');
+    }
+
+    // ---- walls and lips
+    const hold = o.hold;
+    const snapAxis = fracX <= fracY ? 'x' : 'y'; // arms on left+right when x
+
+    if (hold === 'wrap') {
+      const body = rbox(ox0, oy0, ox1, oy1, 0, lipTop, 3);
+      solids.push(body);
+    } else {
+      // snap arms
+      const armW = 16;
+      /** @param {Side} side */
+      const arms = (side) => {
+        const along = side === 'left' || side === 'right' ? lenY : lenX;
+        const n = Math.max(1, Math.min(4, Math.round(along / 55)));
+        const w = Math.min(armW, along * 0.4);
+        for (let i = 0; i < n; i++) {
+          const c = -along / 2 + along * ((i + 0.5) / n);
+          addArm(side, c, w);
+        }
+      };
+      /** @param {Side} side @param {number} c along-side center offset from the side's middle @param {number} w */
+      const addArm = (side, c, w) => {
+        const t = o.wall - 0.6; // a little thinner than a wrap wall so it flexes
+        const zb = zt;
+        const s = o.snap;
+        if (side === 'left' || side === 'right') {
+          const yc = (cy0 + cy1) / 2 + c;
+          const xe = side === 'left' ? cx0 : cx1;
+          const sg = side === 'left' ? 1 : -1; // inward direction
+          const xo = xe - sg * t;
+          solids.push(box([Math.min(xo, xe), yc - w / 2, 0], [Math.max(xo, xe), yc + w / 2, lipTop]));
+          const p = [];
+          for (const y of [yc - w / 2, yc + w / 2]) {
+            p.push([xo, y, zb], [xe + sg * s, y, zb], [xe + sg * s, y, zb + 0.6], [xo, y, zb + 0.6 + s + 0.6], [xe, y, zb + 0.6 + s]);
+          }
+          solids.push(hull(p));
+        } else {
+          const xc = (cx0 + cx1) / 2 + c;
+          const ye = side === 'down' ? cy0 : cy1;
+          const sg = side === 'down' ? 1 : -1;
+          const yo = ye - sg * t;
+          solids.push(box([xc - w / 2, Math.min(yo, ye), 0], [xc + w / 2, Math.max(yo, ye), lipTop]));
+          const p = [];
+          for (const x of [xc - w / 2, xc + w / 2]) {
+            p.push([x, yo, zb], [x, ye + sg * s, zb], [x, ye + sg * s, zb + 0.6], [x, yo, zb + 0.6 + s + 0.6], [x, ye, zb + 0.6 + s]);
+          }
+          solids.push(hull(p));
+        }
+      };
+      if (snapAxis === 'x') { arms('left'); arms('right'); } else { arms('down'); arms('up'); }
+      // rests along the down side carry the weight, unless that side is where the arms are
+      if (snapAxis === 'x') {
+        const restH = Math.min(P.max[2] - P.min[2], 12);
+        const rw = Math.min(14, lenX * 0.25);
+        for (const x of [cx0 + rw / 2, cx1 - rw / 2]) {
+          solids.push(box([x - rw / 2, cy0 - o.wall, 0], [x + rw / 2, cy0, o.plate + restH]));
+        }
+      }
+    }
+
+    let part = keep(Manifold.union(solids));
+
+    // ---- hollow out the pocket
+    const cut = [];
+    if (hold === 'wrap') {
+      cut.push(box([cx0, cy0, o.plate], [cx1, cy1, zt]));
+      cut.push(box([cx0 + o.lip, cy0 + o.lip, o.plate], [cx1 - o.lip, oy1 + 1, lipTop + 1]));
+      // open top: the device slides in from above
+      cut.push(box([cx0, cy1 - EPS, o.plate], [cx1, oy1 + 1, lipTop + 1]));
+      notes.push('The device slides in from the top, under the side lips, and rests on the bottom.');
+    } else {
+      notes.push(`It snaps in from the front: the arms flex out ${o.snap} mm and catch the front edge.`);
+    }
+
+    // ---- keep features open
+    const top = lipTop + 1;
+    const m = o.margin;
+    /** @type {Set<Side>} */
+    const open = new Set();
+    for (const z of P.zones) {
+      if (z.side === 'left') cut.push(box([ox0 - 1, z.min[1] - m, o.plate], [cx0 + o.lip + 1, z.max[1] + m, top]));
+      else if (z.side === 'right') cut.push(box([cx1 - o.lip - 1, z.min[1] - m, o.plate], [ox1 + 1, z.max[1] + m, top]));
+      else if (z.side === 'down') cut.push(box([z.min[0] - m, oy0 - 1, o.plate], [z.max[0] + m, cy0 + o.lip + 1, top]));
+      else if (z.side === 'up') cut.push(box([z.min[0] - m, cy1 - o.lip - 1, o.plate], [z.max[0] + m, oy1 + 1, top]));
+      else if (z.side === 'out') cut.push(box([Math.max(z.min[0] - m, cx0), Math.max(z.min[1] - m, cy0), zt - EPS], [Math.min(z.max[0] + m, cx1), Math.min(z.max[1] + m, cy1), top]));
+      else if (z.side === 'wall') cut.push(box([z.min[0], z.min[1], -1], [z.max[0], z.max[1], o.plate + 1]));
+      open.add(z.side);
+    }
+
+    // ---- screw holes (countersunk from the side the screw goes in)
+    for (const [x, y] of holes) {
+      cut.push(keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, SEG).translate([x, y, -1])));
+      if (o.headD > 0) {
+        const depth = (o.headD - o.screwD) / 2;
+        cut.push(keep(Manifold.cylinder(depth + EPS, o.screwD / 2, o.headD / 2, SEG).translate([x, y, o.plate - depth])));
+        cut.push(keep(Manifold.cylinder(lipTop + 1, o.headD / 2, o.headD / 2, SEG).translate([x, y, o.plate])));
+      }
+    }
+
+    if (cut.length) part = keep(part.subtract(keep(Manifold.union(cut))));
+    // ears and lip pieces can end up as loose islands after cutting; keep only pieces that touch the plate
+    const pieces = keep(part.decompose());
+    /** @type {any[]} */
+    const kept = [];
+    let dropped = 0;
+    for (let i = 0; i < pieces.length; i++) {
+      const pc = pieces[i];
+      keep(pc);
+      const bb = pc.boundingBox();
+      if (bb.min[2] < 0.5 && pc.volume() > 1) kept.push(pc);
+      else dropped++;
+    }
+    if (dropped) notes.push(`${dropped} small loose piece${dropped > 1 ? 's were' : ' was'} left after cutting the openings and removed.`);
+    part = kept.length === 1 ? kept[0] : keep(Manifold.union(kept));
+
+    const mesh = part.getMesh();
+    const np = mesh.numProp;
+    const V = mesh.vertProperties.length / np;
+    const positions = new Float32Array(V * 3);
+    for (let v = 0; v < V; v++) for (let k = 0; k < 3; k++) positions[v * 3 + k] = mesh.vertProperties[v * np + k];
+    const bb = part.boundingBox();
+    return {
+      positions,
+      indices: new Uint32Array(mesh.triVerts),
+      holes,
+      min: [bb.min[0], bb.min[1], bb.min[2]],
+      max: [bb.max[0], bb.max[1], bb.max[2]],
+      volume: part.volume(),
+      notes,
+      info: { cavity: [cx0, cy0, cx1, cy1], top: zt, lipTop, open: [...open] },
+    };
+  } finally {
+    for (const t of trash) {
+      try {
+        if (Array.isArray(t)) continue;
+        t.delete();
+      } catch {
+        /* already freed */
+      }
+    }
+  }
+}

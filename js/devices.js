@@ -1,0 +1,226 @@
+/**
+ * Preset devices. Sizes are in millimeters:
+ *   w = width across the front, d = depth front to back, h = height.
+ * Faces are named as you look at the front of the device sitting on a desk.
+ *
+ * Each feature marks a part of a face that the bracket must leave open:
+ *   kind   ports | power | antenna | vent | screen | button
+ *   from   start, as a percent of the face's width (left to right as you look at that face;
+ *          for top and bottom, left to right as you look at the front)
+ *   to     end, same scale
+ * Spans are estimates from product photos unless the note says otherwise, so every preset
+ * can be edited. `sizeSource` says where the outside size came from.
+ */
+
+/** @typedef {'front'|'back'|'left'|'right'|'top'|'bottom'} Face */
+/** @typedef {'ports'|'power'|'antenna'|'vent'|'screen'|'button'} FeatureKind */
+
+/**
+ * @typedef {object} Feature
+ * @property {Face} face
+ * @property {FeatureKind} kind
+ * @property {number} from percent
+ * @property {number} to percent
+ * @property {string} [label]
+ * @property {number} [count] number of ports, for the preview model
+ * @property {number} [length] antenna length in mm, for the preview model
+ */
+
+/**
+ * @typedef {object} Device
+ * @property {string} id
+ * @property {string} name
+ * @property {'switch'|'router'|'minipc'|'custom'} kind
+ * @property {{ w: number, d: number, h: number }} size
+ * @property {string} sizeSource
+ * @property {boolean} sizeConfirmed
+ * @property {string} note
+ * @property {Feature[]} features
+ * @property {number[]} [vesa] VESA patterns the device has or ships a plate for
+ * @property {number} [weight] kg
+ * @property {Face} wallFace default face against the wall
+ * @property {Face} downFace default face that points down
+ */
+
+/** @type {Device[]} */
+export const PRESETS = [
+  {
+    id: 'ugreen-cm953',
+    name: 'UGREEN CM953 (5-port 2.5Gb switch)',
+    kind: 'switch',
+    size: { w: 100.6, d: 61, h: 33 },
+    sizeSource: 'a store listing (3.96 × 2.4 × 1.3 in); UGREEN doesn’t publish it',
+    sizeConfirmed: false,
+    note: 'Measure this one before printing. Which face has the ports is a guess too.',
+    weight: 0.36,
+    features: [
+      { face: 'front', kind: 'ports', from: 6, to: 94, label: '5 × 2.5Gb RJ45', count: 5 },
+      { face: 'back', kind: 'power', from: 70, to: 90, label: 'DC power' },
+    ],
+    wallFace: 'bottom',
+    downFace: 'front',
+  },
+  {
+    id: 'netgear-gs308',
+    name: 'Netgear GS308 (8-port switch)',
+    kind: 'switch',
+    size: { w: 158, d: 101, h: 29 },
+    sizeSource: 'Netgear’s GS308 datasheet',
+    sizeConfirmed: true,
+    note: 'Port spans are estimated from photos.',
+    weight: 0.39,
+    features: [
+      { face: 'front', kind: 'ports', from: 6, to: 94, label: '8 × RJ45 + LEDs', count: 8 },
+      { face: 'back', kind: 'power', from: 75, to: 92, label: '12 V DC power' },
+    ],
+    wallFace: 'bottom',
+    downFace: 'front',
+  },
+  {
+    id: 'netgear-gs305',
+    name: 'Netgear GS305 (5-port switch)',
+    kind: 'switch',
+    size: { w: 101, d: 94, h: 29 },
+    sizeSource: 'Netgear’s 300 Series datasheet',
+    sizeConfirmed: true,
+    note: 'Port spans are estimated from photos.',
+    weight: 0.25,
+    features: [
+      { face: 'front', kind: 'ports', from: 8, to: 92, label: '5 × RJ45', count: 5 },
+      { face: 'back', kind: 'power', from: 70, to: 90, label: '5 V DC power' },
+    ],
+    wallFace: 'bottom',
+    downFace: 'front',
+  },
+  {
+    id: 'tplink-tl-sg108',
+    name: 'TP-Link TL-SG108 (8-port switch)',
+    kind: 'switch',
+    size: { w: 158, d: 101, h: 25 },
+    sizeSource: 'common listings; TP-Link’s datasheet figure couldn’t be read',
+    sizeConfirmed: false,
+    note: 'Ports and power are on the back on recent versions; check yours.',
+    weight: 0.38,
+    features: [
+      { face: 'back', kind: 'ports', from: 5, to: 95, label: '8 × RJ45 + power', count: 8 },
+      { face: 'front', kind: 'screen', from: 10, to: 90, label: 'LEDs' },
+    ],
+    wallFace: 'bottom',
+    downFace: 'back',
+  },
+  {
+    id: 'glinet-slate7',
+    name: 'GL.iNet Slate 7 (GL-BE3600)',
+    kind: 'router',
+    size: { w: 130, d: 91, h: 34 },
+    sizeSource: 'GL.iNet’s product page',
+    sizeConfirmed: true,
+    note: 'Ports are all on the back. The two antennas fold along the sides; where they hinge is estimated.',
+    weight: 0.295,
+    features: [
+      { face: 'back', kind: 'ports', from: 5, to: 95, label: 'WAN, LAN, USB-A, USB-C power', count: 2 },
+      { face: 'left', kind: 'antenna', from: 8, to: 92, label: 'Antenna', length: 80 },
+      { face: 'right', kind: 'antenna', from: 8, to: 92, label: 'Antenna', length: 80 },
+      { face: 'front', kind: 'screen', from: 20, to: 80, label: 'Touchscreen' },
+    ],
+    wallFace: 'bottom',
+    downFace: 'back',
+  },
+  {
+    id: 'beelink-eqi12',
+    name: 'Beelink EQi12',
+    kind: 'minipc',
+    size: { w: 126, d: 126, h: 44.2 },
+    sizeSource: 'Liliputing and StarryHope spec listings',
+    sizeConfirmed: true,
+    note: 'Built-in power supply, so the AC cord goes in the back.',
+    weight: 0.52,
+    features: [
+      { face: 'front', kind: 'ports', from: 10, to: 90, label: 'USB, USB-C, audio, power button', count: 3 },
+      { face: 'back', kind: 'ports', from: 5, to: 95, label: 'HDMI × 2, LAN × 2, USB, AC power', count: 4 },
+      { face: 'left', kind: 'vent', from: 10, to: 90, label: 'Vents' },
+      { face: 'right', kind: 'vent', from: 10, to: 90, label: 'Vents' },
+    ],
+    vesa: [75, 100],
+    wallFace: 'bottom',
+    downFace: 'back',
+  },
+  {
+    id: 'minisforum-ai-x1-pro',
+    name: 'Minisforum AI X1 Pro',
+    kind: 'minipc',
+    size: { w: 195, d: 195, h: 47.5 },
+    sizeSource: 'PCWorld’s review',
+    sizeConfirmed: true,
+    note: 'Taken to be the “A1 Pro”. Built-in power supply; ships with a VESA bracket.',
+    weight: 1.5,
+    features: [
+      { face: 'front', kind: 'ports', from: 15, to: 85, label: 'USB × 2, USB4, audio', count: 3 },
+      { face: 'back', kind: 'ports', from: 5, to: 95, label: 'USB4, OCuLink, DP, HDMI, LAN × 2, USB', count: 6 },
+      { face: 'left', kind: 'vent', from: 10, to: 90, label: 'Vents' },
+      { face: 'right', kind: 'vent', from: 10, to: 90, label: 'Vents' },
+    ],
+    vesa: [75, 100],
+    wallFace: 'bottom',
+    downFace: 'back',
+  },
+  {
+    id: 'apple-mac-mini-m4',
+    name: 'Apple Mac mini (M4, 2024)',
+    kind: 'minipc',
+    size: { w: 127, d: 127, h: 50 },
+    sizeSource: 'Apple’s tech specs',
+    sizeConfirmed: true,
+    note: 'Air comes in under the base, so the plate under it gets a window.',
+    weight: 0.67,
+    features: [
+      { face: 'front', kind: 'ports', from: 30, to: 70, label: 'USB-C × 2, headphone jack', count: 2 },
+      { face: 'back', kind: 'ports', from: 10, to: 90, label: 'Power, Ethernet, HDMI, Thunderbolt × 3', count: 5 },
+      { face: 'bottom', kind: 'vent', from: 15, to: 85, label: 'Air intake' },
+    ],
+    wallFace: 'bottom',
+    downFace: 'back',
+  },
+  {
+    id: 'beelink-ser8',
+    name: 'Beelink SER8',
+    kind: 'minipc',
+    size: { w: 134.87, d: 134.87, h: 44.7 },
+    sizeSource: 'StarryHope spec listing',
+    sizeConfirmed: true,
+    note: 'Port spans are estimated from photos.',
+    features: [
+      { face: 'front', kind: 'ports', from: 15, to: 85, label: 'USB, USB-C, audio', count: 3 },
+      { face: 'back', kind: 'ports', from: 5, to: 95, label: 'HDMI, DP, LAN, USB, power', count: 5 },
+      { face: 'bottom', kind: 'vent', from: 15, to: 85, label: 'Air intake' },
+    ],
+    vesa: [75, 100],
+    wallFace: 'bottom',
+    downFace: 'back',
+  },
+];
+
+/** @returns {Device} */
+export function customDevice() {
+  return {
+    id: 'custom',
+    name: 'My own measurements',
+    kind: 'custom',
+    size: { w: 120, d: 80, h: 30 },
+    sizeSource: 'your measurements',
+    sizeConfirmed: true,
+    note: '',
+    features: [{ face: 'front', kind: 'ports', from: 10, to: 90, label: 'Ports', count: 4 }],
+    wallFace: 'bottom',
+    downFace: 'front',
+  };
+}
+
+/** @param {Device} d @returns {Device} */
+export function cloneDevice(d) {
+  return JSON.parse(JSON.stringify(d));
+}
+
+export const FACES = /** @type {Face[]} */ (['front', 'back', 'left', 'right', 'top', 'bottom']);
+export const KINDS = /** @type {FeatureKind[]} */ (['ports', 'power', 'antenna', 'vent', 'screen', 'button']);
+export const KIND_LABEL = { ports: 'Ports', power: 'Power', antenna: 'Antenna', vent: 'Vents', screen: 'Screen or LEDs', button: 'Button' };

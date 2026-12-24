@@ -1,0 +1,293 @@
+/**
+ * 3D preview: the wall, the bracket, a model of each device with its ports, screen,
+ * vents and antennas, and arrows that show which way cables and antennas go.
+ * Wall coordinates: X right, Y up, Z out of the wall.
+ */
+import * as THREE from '../vendor/mesh-kit/lib/three.js';
+import { faceFrame, NORMAL } from './layout.js';
+
+/** @typedef {import('./layout.js').Placed} Placed */
+
+/** @param {string} name @param {string} [fallback] */
+function cssColor(name, fallback = '#888888') {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  return new THREE.Color(v);
+}
+
+export class Viewer {
+  /** @param {HTMLElement} host */
+  constructor(host) {
+    this.host = host;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    host.appendChild(this.renderer.domElement);
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
+    this.camera.up.set(0, 1, 0);
+    this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.12;
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 1.5));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+    sun.position.set(0.5, 0.9, 1.2);
+    this.camera.add(sun);
+    this.scene.add(this.camera);
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
+    this.wall = null;
+    this.bracket = null;
+    this.devices = new THREE.Group();
+    this.arrows = new THREE.Group();
+    this.root.add(this.devices, this.arrows);
+    this.show = { device: true, arrows: true, print: false };
+    this.framed = false;
+    new ResizeObserver(() => this.resize()).observe(host);
+    this.resize();
+    const loop = () => {
+      requestAnimationFrame(loop);
+      this.controls.update();
+      this.renderer.render(this.scene, this.camera);
+    };
+    loop();
+    this.applyTheme();
+  }
+
+  resize() {
+    const w = this.host.clientWidth || 300, h = this.host.clientHeight || 300;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  applyTheme() {
+    this.scene.background = cssColor('--viewport');
+    this.colors = {
+      wall: cssColor('--raised'),
+      bracket: cssColor('--accent'),
+      device: cssColor('--model').multiplyScalar(0.55),
+      deviceEdge: cssColor('--steel'),
+      port: new THREE.Color(0x1a1a19),
+      screen: cssColor('--ok'),
+      vent: cssColor('--wip'),
+      antenna: new THREE.Color(0x2a2a28),
+      cable: cssColor('--ok'),
+      air: cssColor('--steel'),
+      wave: cssColor('--wip'),
+    };
+    if (this.wall) /** @type {any} */ (this.wall.material).color = this.colors.wall;
+    if (this.lastBracket && this.lastPlaced) this.update(this.lastBracket, this.lastPlaced);
+  }
+
+  /**
+   * @param {{ positions: Float32Array, indices: Uint32Array, min: number[], max: number[] }} bracket
+   * @param {Placed[]} placed
+   */
+  update(bracket, placed) {
+    this.lastBracket = bracket;
+    this.lastPlaced = placed;
+    if (this.bracket) {
+      this.root.remove(this.bracket);
+      this.bracket.geometry.dispose();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(bracket.positions, 3));
+    g.setIndex(new THREE.BufferAttribute(bracket.indices, 1));
+    const flat = g.toNonIndexed();
+    flat.computeVertexNormals();
+    g.dispose();
+    this.bracket = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ color: this.colors.bracket, roughness: 0.55, metalness: 0.05 }));
+    this.root.add(this.bracket);
+
+    // wall
+    const span = Math.max(bracket.max[0] - bracket.min[0], bracket.max[1] - bracket.min[1]) * 2.2 + 200;
+    if (this.wall) {
+      this.root.remove(this.wall);
+      this.wall.geometry.dispose();
+    }
+    this.wall = new THREE.Mesh(new THREE.BoxGeometry(span, span, 4), new THREE.MeshStandardMaterial({ color: this.colors.wall, roughness: 1 }));
+    this.wall.position.set((bracket.min[0] + bracket.max[0]) / 2, (bracket.min[1] + bracket.max[1]) / 2, -2.05);
+    this.root.add(this.wall);
+
+    // devices and arrows
+    for (const grp of [this.devices, this.arrows]) {
+      for (const c of [...grp.children]) {
+        grp.remove(c);
+        c.traverse((o) => {
+          const m = /** @type {any} */ (o);
+          m.geometry?.dispose?.();
+        });
+      }
+    }
+    for (const p of placed) {
+      this.devices.add(this.deviceModel(p));
+      this.addArrows(p);
+    }
+    this.applyVisibility();
+    if (!this.framed) this.frame();
+  }
+
+  applyVisibility() {
+    const print = this.show.print;
+    this.devices.visible = this.show.device && !print;
+    this.arrows.visible = this.show.arrows && !print;
+    if (this.wall) this.wall.visible = !print;
+    // print view: the bracket as it lies on the bed (wall side down), seen from above
+    this.root.rotation.set(print ? -Math.PI / 2 : 0, 0, 0);
+  }
+
+  frame() {
+    const b = this.lastBracket;
+    if (!b) return;
+    const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
+    const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], 80);
+    const dist = size * 2.1;
+    if (this.show.print) {
+      this.camera.up.set(0, 1, 0);
+      this.controls.target.set(c.x, 0, -c.y);
+      this.camera.position.set(c.x + dist * 0.35, dist * 0.8, -c.y + dist * 0.75);
+    } else {
+      this.controls.target.copy(c);
+      this.camera.position.set(c.x + dist * 0.45, c.y - dist * 0.25, c.z + dist * 0.95);
+    }
+    this.controls.update();
+    this.framed = true;
+  }
+
+  /** @param {Placed} p */
+  matrixFor(p) {
+    const s = p.device.size;
+    const R = p.R;
+    const m = new THREE.Matrix4().set(
+      R[0][0], R[0][1], R[0][2], p.t[0],
+      R[1][0], R[1][1], R[1][2], p.t[1],
+      R[2][0], R[2][1], R[2][2], p.t[2],
+      0, 0, 0, 1,
+    );
+    return m.multiply(new THREE.Matrix4().makeTranslation(-s.w / 2, -s.d / 2, -s.h / 2));
+  }
+
+  /**
+   * A simple model of the device in its own coordinates (x right, y back, z up), then placed.
+   * @param {Placed} p
+   */
+  deviceModel(p) {
+    const s = p.device.size;
+    const grp = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(s.w, s.d, s.h),
+      new THREE.MeshStandardMaterial({ color: this.colors.device, roughness: 0.6, metalness: 0.25, transparent: true, opacity: 0.92 }),
+    );
+    body.position.set(s.w / 2, s.d / 2, s.h / 2);
+    grp.add(body);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), new THREE.LineBasicMaterial({ color: this.colors.deviceEdge }));
+    edges.position.copy(body.position);
+    grp.add(edges);
+    const dark = new THREE.MeshStandardMaterial({ color: this.colors.port, roughness: 0.8 });
+    const screenMat = new THREE.MeshStandardMaterial({ color: this.colors.screen, emissive: this.colors.screen, emissiveIntensity: 0.25 });
+    const ventMat = new THREE.MeshStandardMaterial({ color: this.colors.vent, roughness: 0.9 });
+    const antMat = new THREE.MeshStandardMaterial({ color: this.colors.antenna, roughness: 0.5 });
+    for (const ft of p.device.features) {
+      const fr = faceFrame(ft.face, s);
+      const n = NORMAL[ft.face];
+      const u0 = (Math.min(ft.from, ft.to) / 100) * fr.lu, u1 = (Math.max(ft.from, ft.to) / 100) * fr.lu;
+      const flatFace = ft.face === 'top' || ft.face === 'bottom';
+      /** point on the face at (u, v), lifted off it by `out` */
+      const at = (/** @type {number} */ u, /** @type {number} */ v, out = 0.3) =>
+        new THREE.Vector3(...[0, 1, 2].map((k) => fr.o[k] + fr.u[k] * u + fr.v[k] * v + n[k] * out));
+      /** a thin plate on the face */
+      const patch = (/** @type {number} */ ua, /** @type {number} */ ub, /** @type {number} */ va, /** @type {number} */ vb, /** @type {THREE.Material} */ mat, depth = 0.6) => {
+        const du = ub - ua, dv = vb - va;
+        const sz = [0, 1, 2].map((k) => Math.abs(fr.u[k]) * du + Math.abs(fr.v[k]) * dv + Math.abs(n[k]) * depth);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(sz[0], sz[1], sz[2]), mat);
+        m.position.copy(at((ua + ub) / 2, (va + vb) / 2, depth / 2 - 0.2));
+        grp.add(m);
+      };
+      if (ft.kind === 'ports' || ft.kind === 'power') {
+        const count = ft.kind === 'power' ? 1 : Math.max(1, ft.count ?? 4);
+        const span = u1 - u0;
+        const pw = Math.min(14, (span / count) * 0.8);
+        const ph = Math.min(11.5, fr.lv * 0.55);
+        const vc = flatFace ? fr.lv / 2 : fr.lv * 0.45;
+        for (let i = 0; i < count; i++) {
+          const uc = u0 + span * ((i + 0.5) / count);
+          if (ft.kind === 'power') {
+            const c = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 1.2, 20), dark);
+            c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...n));
+            c.position.copy(at(uc, vc, 0.4));
+            grp.add(c);
+          } else patch(uc - pw / 2, uc + pw / 2, vc - ph / 2, vc + ph / 2, dark, 0.8);
+        }
+      } else if (ft.kind === 'screen') {
+        const v0 = flatFace ? (ft.from / 100) * fr.lv : fr.lv * 0.3;
+        const v1 = flatFace ? (ft.to / 100) * fr.lv : fr.lv * 0.7;
+        patch(u0, u1, v0, v1, screenMat);
+      } else if (ft.kind === 'vent') {
+        const v0 = flatFace ? (ft.from / 100) * fr.lv : fr.lv * 0.25;
+        const v1 = flatFace ? (ft.to / 100) * fr.lv : fr.lv * 0.75;
+        const slots = Math.max(3, Math.round((u1 - u0) / 6));
+        for (let i = 0; i < slots; i++) {
+          const uc = u0 + (u1 - u0) * ((i + 0.5) / slots);
+          patch(uc - 1.2, uc + 1.2, v0, v1, ventMat, 0.5);
+        }
+      } else if (ft.kind === 'antenna') {
+        // folded flat along the face, hinged at the `to` end
+        const len = Math.min(ft.length ?? (u1 - u0), u1 - u0);
+        const rod = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), antMat);
+        const a = at(u1 - len, fr.lv * 0.5, 4), b = at(u1, fr.lv * 0.5, 4);
+        const dir = b.clone().sub(a);
+        rod.scale.set(9, 9, dir.length());
+        rod.position.copy(a.clone().add(b).multiplyScalar(0.5));
+        rod.lookAt(rod.position.clone().add(dir));
+        grp.add(rod);
+      } else if (ft.kind === 'button') {
+        patch(u0, u1, fr.lv * 0.4, fr.lv * 0.6, dark, 1.2);
+      }
+    }
+    grp.applyMatrix4(this.matrixFor(p));
+    return grp;
+  }
+
+  /** @param {Placed} p */
+  addArrows(p) {
+    const s = p.device.size;
+    const m = this.matrixFor(p);
+    const rot = new THREE.Matrix3().setFromMatrix4(m);
+    for (const ft of p.device.features) {
+      const fr = faceFrame(ft.face, s);
+      const n = new THREE.Vector3(...NORMAL[ft.face]).applyMatrix3(rot).normalize();
+      const uc = ((ft.from + ft.to) / 200) * fr.lu;
+      const flatFace = ft.face === 'top' || ft.face === 'bottom';
+      const vc = flatFace ? ((ft.from + ft.to) / 200) * fr.lv : fr.lv * 0.5;
+      const local = new THREE.Vector3(...[0, 1, 2].map((k) => fr.o[k] + fr.u[k] * uc + fr.v[k] * vc));
+      const start = local.applyMatrix4(m);
+      if (ft.kind === 'ports' || ft.kind === 'power') {
+        this.arrows.add(new THREE.ArrowHelper(n, start, 55, this.colors.cable.getHex(), 12, 8));
+        // cables then fall with gravity unless they already point down
+        if (n.y > -0.5) {
+          const end = start.clone().add(n.clone().multiplyScalar(55));
+          this.arrows.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), end, 40, this.colors.cable.getHex(), 10, 7));
+        }
+      } else if (ft.kind === 'vent') {
+        this.arrows.add(new THREE.ArrowHelper(n, start, 30, this.colors.air.getHex(), 8, 6));
+      } else if (ft.kind === 'antenna') {
+        // raised: the antenna swings up to point away from the device's bottom
+        const up = new THREE.Vector3(0, 0, 1).applyMatrix3(rot).normalize();
+        const hinge = new THREE.Vector3(...[0, 1, 2].map((k) => fr.o[k] + fr.u[k] * ((Math.max(ft.from, ft.to) / 100) * fr.lu) + fr.v[k] * fr.lv * 0.5 + NORMAL[ft.face][k] * 4)).applyMatrix4(m);
+        const len = ft.length ?? 80;
+        const ghost = new THREE.Mesh(
+          new THREE.CylinderGeometry(4, 4, len, 12),
+          new THREE.MeshStandardMaterial({ color: this.colors.wave, transparent: true, opacity: 0.35 }),
+        );
+        ghost.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+        ghost.position.copy(hinge.clone().add(up.clone().multiplyScalar(len / 2)));
+        this.arrows.add(ghost);
+      }
+    }
+  }
+
+  /** @returns {string} PNG data URL of the current view */
+  snapshot() {
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement.toDataURL('image/png');
+  }
+}
