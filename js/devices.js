@@ -42,10 +42,13 @@
  * @property {number} [weight] kg
  * @property {Face} wallFace default face against the wall
  * @property {Face} downFace default face that points down
+ * @property {import('./panels.js').Panel} [panel] connector layout for the preview
  */
 
+import { withPanel } from './panels.js';
+
 /** @type {Device[]} */
-export const PRESETS = [
+const RAW = [
   {
     id: 'ugreen-cm953',
     name: 'UGREEN CM953 (5-port 2.5Gb switch)',
@@ -188,6 +191,9 @@ export const PRESETS = [
     downFace: 'back',
   },
 ];
+
+/** Presets, with their connector panels applied. */
+export const PRESETS = RAW.map(withPanel);
 
 /** @returns {Device} */
 export function customDevice() {

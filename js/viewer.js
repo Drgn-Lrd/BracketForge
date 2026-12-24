@@ -5,6 +5,7 @@
  */
 import * as THREE from '../vendor/mesh-kit/lib/three.js';
 import { faceFrame, NORMAL } from './layout.js';
+import { ITEMS, layoutFace } from './panels.js';
 
 /** @typedef {import('./layout.js').Placed} Placed */
 
@@ -228,6 +229,7 @@ export class Viewer {
         m.position.copy(at((ua + ub) / 2, (va + vb) / 2, depth / 2 - 0.2));
         grp.add(m);
       };
+      if ((ft.kind === 'ports' || ft.kind === 'power') && p.device.panel?.faces?.[ft.face]) continue;
       if (ft.kind === 'ports' || ft.kind === 'power') {
         const count = ft.kind === 'power' ? 1 : Math.max(1, ft.count ?? 4);
         const span = u1 - u0;
@@ -269,8 +271,60 @@ export class Viewer {
         patch(u0, u1, fr.lv * 0.4, fr.lv * 0.6, dark, 1.2);
       }
     }
+    this.addPanels(grp, p);
     grp.applyMatrix4(this.matrixFor(p));
     return grp;
+  }
+
+  /**
+   * Real connectors from the device's panel, drawn as shallow recesses with a lighter insert.
+   * @param {THREE.Group} grp device-space group @param {Placed} p
+   */
+  addPanels(grp, p) {
+    const faces = p.device.panel?.faces;
+    if (!faces) return;
+    const s = p.device.size;
+    const hole = new THREE.MeshStandardMaterial({ color: 0x0e0e0d, roughness: 0.9 });
+    const insert = new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 });
+    const usbBlue = new THREE.MeshStandardMaterial({ color: 0x3d3d3a, roughness: 0.6 });
+    const led = new THREE.MeshStandardMaterial({ color: this.colors.screen, emissive: this.colors.screen, emissiveIntensity: 0.8 });
+    const btn = new THREE.MeshStandardMaterial({ color: this.colors.deviceEdge, roughness: 0.4, metalness: 0.4 });
+    for (const face of /** @type {import('./devices.js').Face[]} */ (Object.keys(faces))) {
+      const fr = faceFrame(face, s);
+      const n = NORMAL[face];
+      const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...fr.u), new THREE.Vector3(...fr.v), new THREE.Vector3(...n));
+      for (const it of layoutFace(p.device, face)) {
+        const def = ITEMS[it.t];
+        const place = (/** @type {THREE.Object3D} */ obj, /** @type {number} */ du, /** @type {number} */ dv, /** @type {number} */ out) => {
+          obj.applyMatrix4(basis);
+          const pos = [0, 1, 2].map((k) => fr.o[k] + fr.u[k] * (it.u + du) + fr.v[k] * (it.v + dv) + n[k] * out);
+          obj.position.set(pos[0], pos[1], pos[2]);
+          grp.add(obj);
+        };
+        const shape = outline(def.shape, it.w, it.h);
+        if (it.t === 'led' || it.t === 'mic' || it.t === 'reset') {
+          place(new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.4, bevelEnabled: false }), it.t === 'led' ? led : hole), 0, 0, 0.05);
+          continue;
+        }
+        if (it.t === 'button') {
+          place(new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.8, bevelEnabled: false }), btn), 0, 0, 0.05);
+          continue;
+        }
+        // dark opening, slightly proud of the face so it shows
+        place(new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.5, bevelEnabled: false }), hole), 0, 0, 0.05);
+        // insert: the tongue of a USB or HDMI socket, the contact block of an RJ45, the pin of a DC jack
+        /** @type {THREE.Shape | null} */
+        let ins = null;
+        let dv = 0;
+        if (it.t === 'rj45') { ins = outline('rect', it.w * 0.7, it.h * 0.25); dv = -it.h * 0.25; }
+        else if (it.t === 'usba') { ins = outline('rect', it.w * 0.82, it.h * 0.32); dv = it.h * 0.12; }
+        else if (it.t === 'usbc' || it.t === 'oculink') ins = outline('pill', it.w * 0.6, it.h * 0.3);
+        else if (it.t === 'hdmi' || it.t === 'dp') { ins = outline('rect', it.w * 0.75, it.h * 0.3); dv = it.h * 0.08; }
+        else if (it.t === 'dc') ins = outline('round', 2, 2);
+        else if (it.t === 'ac') ins = outline('rect', it.w * 0.6, 1.2);
+        if (ins) place(new THREE.Mesh(new THREE.ExtrudeGeometry(ins, { depth: 0.3, bevelEnabled: false }), it.t === 'usba' ? usbBlue : insert), 0, dv, 0.5);
+      }
+    }
   }
 
   /** @param {Placed} p */
@@ -316,4 +370,33 @@ export class Viewer {
     this.renderer.render(this.scene, this.camera);
     return this.renderer.domElement.toDataURL('image/png');
   }
+}
+
+/**
+ * 2D outline of a connector opening, centered on the origin.
+ * @param {string} kind @param {number} w @param {number} h
+ * @returns {THREE.Shape}
+ */
+function outline(kind, w, h) {
+  const sh = new THREE.Shape();
+  const x = w / 2, y = h / 2;
+  if (kind === 'round') {
+    sh.absarc(0, 0, Math.min(x, y), 0, Math.PI * 2, false);
+  } else if (kind === 'pill') {
+    const r = Math.min(x, y);
+    sh.moveTo(-x + r, -y);
+    sh.lineTo(x - r, -y);
+    sh.absarc(x - r, 0, r, -Math.PI / 2, Math.PI / 2, false);
+    sh.lineTo(-x + r, y);
+    sh.absarc(-x + r, 0, r, Math.PI / 2, (3 * Math.PI) / 2, false);
+  } else if (kind === 'trap') {
+    const c = h * 0.32; // HDMI: lower corners cut in
+    sh.moveTo(-x, y); sh.lineTo(x, y); sh.lineTo(x, -y + c); sh.lineTo(x - c, -y); sh.lineTo(-x + c, -y); sh.lineTo(-x, -y + c); sh.closePath();
+  } else if (kind === 'chamfer') {
+    const c = h * 0.45; // DisplayPort: one corner cut
+    sh.moveTo(-x, y); sh.lineTo(x, y); sh.lineTo(x, -y + c); sh.lineTo(x - c, -y); sh.lineTo(-x, -y); sh.closePath();
+  } else {
+    sh.moveTo(-x, -y); sh.lineTo(x, -y); sh.lineTo(x, y); sh.lineTo(-x, y); sh.closePath();
+  }
+  return sh;
 }

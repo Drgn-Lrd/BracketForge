@@ -19,6 +19,10 @@ It runs entirely in your browser: nothing is uploaded.
 - **Holding:** full wrap (the device slides in from the top under the side lips) or snap in (hook the bottom edge
   under rigid hooks, then press the top until flexing arms click). Clips only go where an edge is free of ports,
   antennas and vents.
+- **Panel models:** each preset's real connectors (RJ45, USB-A, USB-C, HDMI, DisplayPort, OCuLink, DC and AC power,
+  audio, buttons, LEDs) drawn at their real size and in order on the front and back, and the bracket's openings
+  follow them. The CM953's back is measured off UGREEN's photos and the M1 Pro's front off Minisforum's; the rest
+  use the makers' port lists, with spots estimated.
 - **Preview:** the bracket on the wall with a model of the device, arrows for which way the cables go,
   the antennas shown raised, and a view of the bracket as it lies on the bed.
 - **Second level:** another device in front of the first (like a travel router in front of a switch), turned its own
@@ -34,7 +38,7 @@ It runs entirely in your browser: nothing is uploaded.
 1. Presets and measurements, preview, screw and holding styles, 3MF (done)
 2. Stacking (one device on another, each turned its own way) and VESA 75/100 plates (done)
 3. Keyhole screw slots, cable combs and a small fit-test print
-4. More detailed device models, more presets, and share links for a setup
+4. Panel models (done for the presets), more presets, and share links for a setup
 
 ## Sizes used for the presets
 
