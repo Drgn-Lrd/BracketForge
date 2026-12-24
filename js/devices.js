@@ -24,6 +24,8 @@
  * @property {string} [label]
  * @property {number} [count] number of ports, for the preview model
  * @property {number} [length] antenna length in mm, for the preview model
+ * @property {number} [vfrom] top and bottom faces only: front-to-back start, percent (defaults to `from`)
+ * @property {number} [vto] top and bottom faces only: front-to-back end, percent (defaults to `to`)
  */
 
 /**
@@ -48,17 +50,21 @@ export const PRESETS = [
     id: 'ugreen-cm953',
     name: 'UGREEN CM953 (5-port 2.5Gb switch)',
     kind: 'switch',
-    size: { w: 100.6, d: 61, h: 33 },
-    sizeSource: 'a store listing (3.96 × 2.4 × 1.3 in); UGREEN doesn’t publish it',
-    sizeConfirmed: false,
-    note: 'Measure this one before printing. Which face has the ports is a guess too.',
+    size: { w: 167.6, d: 106.7, h: 30.5 },
+    sizeSource: 'UGREEN’s own product photos (6.6 × 4.2 × 1.2 in)',
+    sizeConfirmed: true,
+    note: 'All five ports and the 12 V jack are on the back; LEDs on top near the front right; vents on the bottom and both ends. Spans are measured off UGREEN’s photos.',
     weight: 0.36,
     features: [
-      { face: 'front', kind: 'ports', from: 6, to: 94, label: '5 × 2.5Gb RJ45', count: 5 },
-      { face: 'back', kind: 'power', from: 70, to: 90, label: 'DC power' },
+      { face: 'back', kind: 'ports', from: 11, to: 56, label: '5 × 2.5Gb RJ45', count: 5 },
+      { face: 'back', kind: 'power', from: 78, to: 90, label: '12 V DC power' },
+      { face: 'top', kind: 'screen', from: 68, to: 96, vfrom: 3, vto: 22, label: 'LEDs' },
+      { face: 'left', kind: 'vent', from: 8, to: 92, label: 'Vents' },
+      { face: 'right', kind: 'vent', from: 8, to: 92, label: 'Vents' },
+      { face: 'bottom', kind: 'vent', from: 10, to: 90, vfrom: 12, vto: 88, label: 'Vents' },
     ],
     wallFace: 'bottom',
-    downFace: 'front',
+    downFace: 'back',
   },
   {
     id: 'netgear-gs308',

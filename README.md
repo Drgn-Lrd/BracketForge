@@ -40,7 +40,7 @@ It runs entirely in your browser: nothing is uploaded.
 
 | Device | Size (W × D × H mm) | Source |
 |---|---|---|
-| UGREEN CM953 (5-port 2.5Gb switch) | 100.6 × 61 × 33 | store listing, not confirmed |
+| UGREEN CM953 (5-port 2.5Gb switch) | 167.6 × 106.7 × 30.5 | UGREEN product photos (6.6 × 4.2 × 1.2 in) |
 | Netgear GS308 | 158 × 101 × 29 | Netgear datasheet |
 | Netgear GS305 | 101 × 94 × 29 | Netgear datasheet |
 | TP-Link TL-SG108 | 158 × 101 × 25 | common listings, not confirmed |

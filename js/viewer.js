@@ -244,12 +244,12 @@ export class Viewer {
           } else patch(uc - pw / 2, uc + pw / 2, vc - ph / 2, vc + ph / 2, dark, 0.8);
         }
       } else if (ft.kind === 'screen') {
-        const v0 = flatFace ? (ft.from / 100) * fr.lv : fr.lv * 0.3;
-        const v1 = flatFace ? (ft.to / 100) * fr.lv : fr.lv * 0.7;
+        const v0 = flatFace ? ((ft.vfrom ?? ft.from) / 100) * fr.lv : fr.lv * 0.3;
+        const v1 = flatFace ? ((ft.vto ?? ft.to) / 100) * fr.lv : fr.lv * 0.7;
         patch(u0, u1, v0, v1, screenMat);
       } else if (ft.kind === 'vent') {
-        const v0 = flatFace ? (ft.from / 100) * fr.lv : fr.lv * 0.25;
-        const v1 = flatFace ? (ft.to / 100) * fr.lv : fr.lv * 0.75;
+        const v0 = flatFace ? ((ft.vfrom ?? ft.from) / 100) * fr.lv : fr.lv * 0.25;
+        const v1 = flatFace ? ((ft.vto ?? ft.to) / 100) * fr.lv : fr.lv * 0.75;
         const slots = Math.max(3, Math.round((u1 - u0) / 6));
         for (let i = 0; i < slots; i++) {
           const uc = u0 + (u1 - u0) * ((i + 0.5) / slots);
@@ -283,7 +283,7 @@ export class Viewer {
       const n = new THREE.Vector3(...NORMAL[ft.face]).applyMatrix3(rot).normalize();
       const uc = ((ft.from + ft.to) / 200) * fr.lu;
       const flatFace = ft.face === 'top' || ft.face === 'bottom';
-      const vc = flatFace ? ((ft.from + ft.to) / 200) * fr.lv : fr.lv * 0.5;
+      const vc = flatFace ? (((ft.vfrom ?? ft.from) + (ft.vto ?? ft.to)) / 200) * fr.lv : fr.lv * 0.5;
       const local = new THREE.Vector3(...[0, 1, 2].map((k) => fr.o[k] + fr.u[k] * uc + fr.v[k] * vc));
       const start = local.applyMatrix4(m);
       if (ft.kind === 'ports' || ft.kind === 'power') {

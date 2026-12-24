@@ -137,8 +137,9 @@ export function place(device, pose) {
     const u0 = (Math.min(ft.from, ft.to) / 100) * fr.lu;
     const u1 = (Math.max(ft.from, ft.to) / 100) * fr.lu;
     const flat = ft.face === 'top' || ft.face === 'bottom';
-    const v0 = flat ? (Math.min(ft.from, ft.to) / 100) * fr.lv : 0;
-    const v1 = flat ? (Math.max(ft.from, ft.to) / 100) * fr.lv : fr.lv;
+    const vf = ft.vfrom ?? ft.from, vt = ft.vto ?? ft.to;
+    const v0 = flat ? (Math.min(vf, vt) / 100) * fr.lv : 0;
+    const v1 = flat ? (Math.max(vf, vt) / 100) * fr.lv : fr.lv;
     const pts = [
       [u0, v0], [u1, v0], [u0, v1], [u1, v1],
     ].map(([u, v]) => toWall([0, 1, 2].map((k) => fr.o[k] + fr.u[k] * u + fr.v[k] * v)));
