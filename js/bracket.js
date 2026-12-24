@@ -369,8 +369,10 @@ export function buildBracket(wasm, placed, options = {}) {
             if (ab <= a0 + 5 && ab >= a0 - 25) { a0 = Math.max(a0, ab + HOLDER); byAntenna++; }
           }
           const L = b0 - a0;
-          const k = Math.max(0, (L >= 40 ? Math.max(1, Math.floor((L + 10) / 45)) : 0) - byAntenna);
-          if (k || byAntenna) holderVents.add(z.side);
+          // the sides of a wrap only keep their end holders (see below), so no holders are spaced along side vents
+          const k = vert ? 0 : Math.max(0, (L >= 40 ? Math.max(1, Math.floor((L + 10) / 45)) : 0) - byAntenna);
+          const clipped = (vert ? z.min[1] : z.min[0]) - m < a0 - 0.5 || (vert ? z.max[1] : z.max[0]) + m > b0 + 0.5;
+          if (k || byAntenna || clipped) holderVents.add(z.side);
           let start = a0;
           for (let i = 1; i <= k; i++) {
             const c = a0 + (i * L) / (k + 1);
@@ -385,6 +387,19 @@ export function buildBracket(wasm, placed, options = {}) {
       if (z.side === 'out') cut.push(box([Math.max(z.min[0] - m, cx0), Math.max(z.min[1] - m, cy0), zt - EPS], [Math.min(z.max[0] + m, cx1), Math.min(z.max[1] + m, cy1), top]));
       else if (z.side === 'wall') { if (o.ventWindows) cut.push(box([z.min[0], z.min[1], -1], [z.max[0], z.max[1], o.plate + 1])); }
       open.add(z.side);
+    }
+    // A wrap only needs the bottom and a holder at the top of each side: the rest of each side is left open, so
+    // the device isn't boxed in. The top holder sits right below an antenna's spot when there is one.
+    if (hold === 'wrap') {
+      for (const side of /** @type {const} */ (['left', 'right'])) {
+        let b = cy1 - END_WALL;
+        for (const az of P.zones) {
+          if (az.side !== side || az.kind !== 'antenna') continue;
+          const aa = az.min[1] - m;
+          if (aa > cy0 + END_WALL + HOLDER && aa - HOLDER < b + END_WALL) b = Math.min(b, aa - HOLDER);
+        }
+        if (b - (cy0 + END_WALL) >= 8) { spans[side].push([cy0 + END_WALL, b]); open.add(side); }
+      }
     }
     // A piece of wall left between two openings, or between an opening and the end of a side, that's too short to
     // stand on its own would only snap off, so it goes too. Nothing is left that doesn't rise solidly from the plate.
@@ -421,7 +436,7 @@ export function buildBracket(wasm, placed, options = {}) {
         else cut.push(box([sp[0], cy1 - o.lip - 1, o.plate], [sp[1], oy1 + 1, top]));
       }
     }
-    if (holderVents.size) notes.push(`Wide holders rise from the plate across the ${[...holderVents].map((sd) => (sd === 'left' || sd === 'right' ? sd + ' side' : sd === 'down' ? 'bottom' : 'top')).join(' and ')} vents to grip the device; the vents stay open between them.`);
+    if (holderVents.size) notes.push(`Wide holders rise from the plate over the ends of the ${[...holderVents].map((sd) => (sd === 'left' || sd === 'right' ? sd + ' side' : sd === 'down' ? 'bottom' : 'top')).join(' and ')} vents to grip the device; the rest of the vents stay open.`);
 
     // ---- screw holes (countersunk from the side the screw goes in)
     for (const [x, y, slot = 0] of holes) {
