@@ -98,7 +98,7 @@ export function buildAssembly(wasm, base, top, options = {}) {
   if (!base.device) return wallVesa(wasm, base.patterns ?? [75, 100], o);
   /** @type {MountItem[]} */
   const items = [{ kind: 'device', device: base.device, wallFace: base.wallFace, downFace: base.downFace, level: 1 }];
-  if (top?.kind === 'device') items.push({ kind: 'device', device: top.device, wallFace: top.wallFace, downFace: top.downFace, level: 2, on: 0, next: null, align: 'center', alignY: 'center', dx: top.dx, dy: top.dy });
+  if (top?.kind === 'device') items.push({ kind: 'device', device: top.device, wallFace: top.wallFace, downFace: top.downFace, level: 2, on: 0, next: null, align: 'center', alignY: 'start', dx: top.dx, dy: top.dy });
   else if (top?.kind === 'vesa') items.push({ kind: 'vesa', patterns: top.patterns, level: 2, on: 0, next: null, align: 'center', alignY: 'center', dx: top.dx, dy: top.dy });
   else if (top?.kind === 'beside') items.push({ kind: 'device', device: top.device, wallFace: top.wallFace, downFace: top.downFace, level: 1, next: 0, side: top.side, align: 'center', gap: top.gap, dx: top.dx, dy: top.dy });
   return buildLayout(wasm, items, options);
@@ -174,7 +174,7 @@ function layOut(items, o, baseRect, level, on, rects, notes) {
     if (ref) {
       r = rectBeside(ref, w, h, it.side ?? 'right', it.align ?? 'center', it.gap ?? 10);
     } else if (level === 2) {
-      r = rectOn(/** @type {number[]} */ (baseRect(/** @type {number} */ (on))), w, h, it.align ?? 'center', it.alignY ?? 'center');
+      r = rectOn(/** @type {number[]} */ (baseRect(/** @type {number} */ (on))), w, h, it.align ?? 'center', it.alignY ?? 'start');
     } else {
       if (i !== 0) notes.push(`${shortName(it)} had nothing to sit beside, so it’s lined up on ${shortName(items[0])}.`);
       r = i === 0 ? [-w / 2, -h / 2, w / 2, h / 2] : rectBeside(/** @type {number[]} */ (rects.get(0)), w, h, 'right', 'center', 10);

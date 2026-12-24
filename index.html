@@ -51,7 +51,10 @@
       <h2>Ports, antennas and vents</h2>
       <p class="small mk-muted">Each row is a stretch of a face the bracket keeps open, from left to right as you look at that face.</p>
       <div id="features" class="features"></div>
-      <button id="btn-add-feature" class="mk-btn">Add a row</button>
+      <div class="row2 add-feature">
+        <select id="add-feature-kind" class="mk-input" aria-label="What to add"></select>
+        <button id="btn-add-feature" class="mk-btn">Add</button>
+      </div>
     </section>
     <section>
       <h2>On the wall</h2>
@@ -84,7 +87,7 @@
       <button class="seg" id="v-print" aria-pressed="false">On the bed</button>
       <button class="seg" id="v-device" aria-pressed="true">Device</button>
       <button class="seg" id="v-arrows" aria-pressed="true">Cables</button>
-      <button class="seg" id="v-frame">Fit view</button>
+      <button class="seg" id="v-frame" title="Zoom and center so everything shows">Fit view</button>
     </div>
     <div class="legend" role="group" aria-label="Show or hide">
       <button class="lg" data-show="bracket" aria-pressed="true"><i class="sw bracket"></i>Bracket</button>

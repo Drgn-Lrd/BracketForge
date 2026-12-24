@@ -68,9 +68,9 @@ export const PANELS = {
     },
   },
   'glinet-slate7': {
-    source: 'back measured off your photos; the left side’s switch and button spots are estimated from them',
+    source: 'measured off your photos',
     faces: {
-      back: [{ at: 11, items: ['usbc'] }, { at: 45.5, items: ['rj45', 'rj45'], gap: 1.2 }, { at: 74, items: ['usba'] }],
+      back: [{ at: 22, items: ['usbc'] }, { at: 50, items: ['rj45', 'rj45'], gap: 1.5 }, { at: 76, items: ['usba'] }],
       left: [{ at: 42, v: 22, items: ['slider'] }, { at: 57, v: 22, items: ['button'] }],
     },
   },

@@ -25,8 +25,8 @@
  * @property {number} [count] number of ports, for the preview model
  * @property {number} [length] antenna length in mm, for the preview model
  * @property {'back'|'front'|'left'|'right'|'top'|'bottom'} [hinge] which end of a folded antenna it swings up from (back by default)
- * @property {boolean} [hingeOnly] an antenna's hinge spot: drawn raised from there, not folded
- * @property {boolean} [foldedOnly] where an antenna lies folded: drawn folded, not raised
+ * @property {number} [width] a flat antenna's width in mm (round when left out)
+ * @property {number} [thick] a flat antenna's thickness in mm
  * @property {number} [vfrom] top and bottom faces only: front-to-back start, percent (defaults to `from`)
  * @property {number} [vto] top and bottom faces only: front-to-back end, percent (defaults to `to`)
  */
@@ -127,15 +127,15 @@ const RAW = [
     size: { w: 130, d: 91, h: 34 },
     sizeSource: 'GL.iNet’s product page',
     sizeConfirmed: true,
-    note: 'From your photos: power, two 2.5G Ethernet ports and USB 3.0 on the back; the touchscreen on the front; vents, a slide switch and a button on the left side. The two antennas hinge at the front corners, fold down across the front, and stand straight up when raised. The right side and exact spots are estimated.',
+    note: 'From your photos: USB-C power (PD), LAN and WAN 2.5G and USB 3.0 on the back; the touchscreen on the front; a vent grille on the bottom and on both sides, with a slide switch and a button on the left side. The two antennas are flat paddles that hinge at the front corners, fold back flat against the sides, and stand straight up when raised.',
     weight: 0.295,
     features: [
-      { face: 'back', kind: 'ports', from: 5, to: 95, label: 'USB-C power, WAN, LAN, USB 3.0', count: 4 },
-      { face: 'left', kind: 'vent', from: 5, to: 68, label: 'Vents' },
-      { face: 'right', kind: 'vent', from: 32, to: 95, label: 'Vents (estimated)' },
-      { face: 'left', kind: 'antenna', from: 74, to: 100, label: 'Antenna hinge', length: 110, hinge: 'front', hingeOnly: true },
-      { face: 'right', kind: 'antenna', from: 0, to: 26, label: 'Antenna hinge', length: 110, hinge: 'front', hingeOnly: true },
-      { face: 'front', kind: 'antenna', from: 3, to: 97, label: 'Antennas folded', foldedOnly: true },
+      { face: 'back', kind: 'ports', from: 5, to: 95, label: 'USB-C power, LAN, WAN, USB 3.0', count: 4 },
+      { face: 'bottom', kind: 'vent', from: 8, to: 92, vfrom: 10, vto: 85, label: 'Vents' },
+      { face: 'left', kind: 'vent', from: 2, to: 68, label: 'Vents' },
+      { face: 'right', kind: 'vent', from: 34, to: 98, label: 'Vents' },
+      { face: 'left', kind: 'antenna', from: 0, to: 100, label: 'Antenna', length: 88, width: 24, thick: 7, hinge: 'front' },
+      { face: 'right', kind: 'antenna', from: 0, to: 100, label: 'Antenna', length: 88, width: 24, thick: 7, hinge: 'front' },
       { face: 'front', kind: 'screen', from: 20, to: 80, label: 'Touchscreen' },
     ],
     wallFace: 'bottom',

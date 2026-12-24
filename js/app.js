@@ -91,6 +91,7 @@ function fillDevice() {
 function fillFeatures() {
   const host = $('features');
   host.textContent = '';
+  fillAddChoices();
   state.device.features.forEach((ft, i) => {
     const row = document.createElement('div');
     row.className = 'feat';
@@ -145,10 +146,28 @@ function numberInput(v, set) {
   return inp;
 }
 
+/** The preset's own openings that the device no longer has, so Add can bring them back. */
+function missingPresetFeatures() {
+  const preset = PRESETS.find((d) => d.id === state.device.id);
+  if (!preset) return [];
+  const key = (/** @type {any} */ f) => `${f.face}|${f.kind}|${f.from}|${f.to}|${f.label ?? ''}`;
+  const have = new Set(state.device.features.map(key));
+  return preset.features.filter((f) => !have.has(key(f)));
+}
+function fillAddChoices() {
+  const sel = /** @type {HTMLSelectElement} */ ($('add-feature-kind'));
+  sel.textContent = '';
+  missingPresetFeatures().forEach((f, i) => sel.add(new Option(`${f.label || KIND_LABEL[f.kind]} (${FACE_LABEL[f.face].toLowerCase()}, from the preset)`, String(i))));
+  sel.add(new Option('Custom opening', 'custom'));
+  sel.hidden = sel.options.length === 1;
+}
 $('btn-add-feature').addEventListener('click', () => {
-  state.device.features.push({ face: 'front', kind: 'ports', from: 10, to: 90, label: 'Ports', count: 4 });
+  const sel = /** @type {HTMLSelectElement} */ ($('add-feature-kind'));
+  const back = sel.value === 'custom' || sel.hidden ? null : missingPresetFeatures()[Number(sel.value)];
+  state.device.features.push(back ? JSON.parse(JSON.stringify(back)) : { face: 'front', kind: 'ports', from: 10, to: 90, label: 'Opening', count: 1 });
   markEdited();
   fillFeatures();
+  fillPose();
   schedule();
 });
 
@@ -210,7 +229,7 @@ function addItem(how) {
     const on = 0;
     let last = null;
     state.items.forEach((it, k) => { if (it.level === 2 && it.on === on) last = k + 1; });
-    state.items.push({ ...base, level: 2, on, next: last, side: 'right', align: last == null ? 'center' : 'start', alignY: 'center', gap: 10 });
+    state.items.push({ ...base, level: 2, on, next: last, side: 'right', align: last == null ? 'center' : 'start', alignY: 'start', gap: 10 });
   }
   renderItems();
   schedule();
@@ -240,7 +259,7 @@ function removeItem(g) {
       it.next = it.next == null ? null : map.get(it.next) ?? (it.level === 1 ? 0 : null);
     }
     if (it.on != null) it.on = map.get(it.on) ?? 0;
-    if (it.level === 2 && it.next == null) { it.align = it.align ?? 'center'; it.alignY = it.alignY ?? 'center'; }
+    if (it.level === 2 && it.next == null) { it.align = it.align ?? 'center'; it.alignY = it.alignY ?? 'start'; }
   }
   state.items = keepList;
   renderItems();
@@ -344,7 +363,7 @@ function renderItems() {
       const [kind, num] = v.split(':');
       const j = Number(num);
       if (kind === 'wall') { it.level = 1; it.on = null; it.next = j; }
-      else if (kind === 'on') { it.level = 2; it.on = j; it.next = null; it.align = 'center'; it.alignY = 'center'; }
+      else if (kind === 'on') { it.level = 2; it.on = j; it.next = null; it.align = 'center'; it.alignY = 'start'; }
       else { it.level = 2; it.on = state.items[j - 1].on; it.next = j; it.align = 'start'; }
       if (it.level === 1 && it.kind === 'vesa') { it.kind = 'device'; }
       renderItems();
@@ -358,7 +377,7 @@ function renderItems() {
       card.append(row, rangeRow('Gap', 0, 80, it.gap ?? 10, (v) => { it.gap = v; }));
     } else {
       row.append(selectRow('Line up across', [['start', 'Left sides'], ['center', 'Centers'], ['end', 'Right sides']], it.align ?? 'center', (v) => { it.align = v; schedule(); }));
-      row.append(selectRow('Line up up and down', [['start', 'Bottoms'], ['center', 'Centers'], ['end', 'Tops']], it.alignY ?? 'center', (v) => { it.alignY = v; schedule(); }));
+      row.append(selectRow('Line up up and down', [['start', 'Bottoms'], ['center', 'Centers'], ['end', 'Tops']], it.alignY ?? 'start', (v) => { it.alignY = v; schedule(); }));
       card.append(row);
     }
     const shift = el('div', { class: 'row2' });

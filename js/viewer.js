@@ -15,6 +15,39 @@ function cssColor(name, fallback = '#888888') {
   return new THREE.Color(v);
 }
 
+/**
+ * Whether a folded antenna hinges at the start of its span along the face (else at the end).
+ * @param {any} ft @param {{ o: number[], u: number[], lu: number }} fr
+ */
+function hingeAtStart(ft, fr) {
+  const toward = ft.hinge ?? 'back';
+  const axis = { back: [0, 1, 0], front: [0, -1, 0], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1] }[toward] ?? [0, 1, 0];
+  // moving along u goes toward `toward` when u points that way, so the hinge is at the end; otherwise at the start
+  const d = fr.u[0] * axis[0] + fr.u[1] * axis[1] + fr.u[2] * axis[2];
+  return d < 0;
+}
+
+/**
+ * A flat antenna paddle with rounded ends: width across x, length up y from 0, thickness along z (centered).
+ * @param {number} w @param {number} len @param {number} th
+ */
+function paddleGeometry(w, len, th) {
+  const r = Math.min(w / 2, 6);
+  const sh = new THREE.Shape();
+  sh.moveTo(-w / 2 + r, 0);
+  sh.lineTo(w / 2 - r, 0);
+  sh.quadraticCurveTo(w / 2, 0, w / 2, r);
+  sh.lineTo(w / 2, len - r);
+  sh.quadraticCurveTo(w / 2, len, w / 2 - r, len);
+  sh.lineTo(-w / 2 + r, len);
+  sh.quadraticCurveTo(-w / 2, len, -w / 2, len - r);
+  sh.lineTo(-w / 2, r);
+  sh.quadraticCurveTo(-w / 2, 0, -w / 2 + r, 0);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: false, curveSegments: 6 });
+  g.translate(0, 0, -th / 2);
+  return g;
+}
+
 export class Viewer {
   /** @param {HTMLElement} host */
   constructor(host) {
@@ -133,7 +166,12 @@ export class Viewer {
       this.addArrows(p);
     }
     this.applyVisibility();
-    if (!this.framed) this.frame();
+    // refit when the layout grows or shrinks a lot (a device added or removed), not on every small change
+    const size = Math.max(bracket.max[0] - bracket.min[0], bracket.max[1] - bracket.min[1]);
+    if (!this.framed || !this.framedSize || size > this.framedSize * 1.3 || size < this.framedSize * 0.6) {
+      this.frame();
+      this.framedSize = size;
+    }
   }
 
   applyVisibility() {
@@ -162,27 +200,41 @@ export class Viewer {
     }
   }
 
+  /**
+   * Fit view: center on everything that's showing (brackets, devices, raised antennas) and zoom so it all fits
+   * the window, keeping the angle you're looking from. The first time it uses a three-quarter view.
+   */
   frame() {
-    const b = this.lastBracket;
-    if (!b || !this.bracket) return;
-    if (this.show.print) {
-      this.root.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(this.bracket);
-      const c = box.getCenter(new THREE.Vector3());
-      const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 80);
-      const dist = size * 1.6;
-      this.controls.target.copy(c);
-      this.camera.position.set(c.x + dist * 0.25, c.y + dist * 0.85, c.z + dist * 0.75);
-    } else {
-      const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
-      const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], 80);
-      const dist = size * 2.1;
-      this.controls.target.copy(c);
-      this.camera.position.set(c.x + dist * 0.45, c.y - dist * 0.25, c.z + dist * 0.95);
+    if (!this.lastBracket || !this.bracket) return;
+    this.root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const addVisible = (/** @type {THREE.Object3D | null} */ o) => {
+      if (!o || !o.visible) return;
+      o.traverseVisible((c) => { if (/** @type {any} */ (c).isMesh) box.expandByObject(c); });
+    };
+    addVisible(this.bracket);
+    if (!this.show.print) { addVisible(this.devices); addVisible(this.arrows); }
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3());
+    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 40);
+    let dir = this.camera.position.clone().sub(this.controls.target);
+    if (!this.framed || dir.lengthSq() < 1e-6 || this.lastPrint !== this.show.print) {
+      dir = this.show.print ? new THREE.Vector3(0.25, 0.85, 0.75) : new THREE.Vector3(0.45, -0.25, 0.95);
     }
+    dir.normalize();
+    const vfov = THREE.MathUtils.degToRad(this.camera.fov);
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * (this.camera.aspect || 1));
+    const dist = (radius / Math.sin(Math.min(vfov, hfov) / 2)) * 1.05;
+    this.controls.target.copy(c);
+    this.camera.position.copy(c).add(dir.multiplyScalar(dist));
+    this.camera.near = Math.max(0.5, dist / 100);
+    this.camera.far = dist * 20;
+    this.camera.updateProjectionMatrix();
     this.controls.update();
     this.framed = true;
+    this.lastPrint = this.show.print;
   }
+
 
   /** @param {Placed} p */
   matrixFor(p) {
@@ -262,11 +314,13 @@ export class Viewer {
           const uc = u0 + (u1 - u0) * ((i + 0.5) / slots);
           patch(uc - 1.2, uc + 1.2, v0, v1, ventMat, 0.5);
         }
-      } else if (ft.kind === 'antenna' && ft.hingeOnly) {
-        // only where it hinges; the raised antenna is drawn with the arrows
-      } else if (ft.kind === 'antenna' && ft.foldedOnly) {
-        // folded flat over the face, see-through so what's under it still shows
-        patch(u0, u1, fr.lv * 0.08, fr.lv * 0.92, antGhost, 7);
+      } else if (ft.kind === 'antenna' && ft.width) {
+        // a flat paddle folded against the face from its hinge end, see-through so what's under it still shows
+        const len = Math.min(ft.length ?? (u1 - u0), u1 - u0);
+        const fromStart = hingeAtStart(ft, fr);
+        const [a0, a1] = fromStart ? [u0, u0 + len] : [u1 - len, u1];
+        const wv = Math.min(ft.width, fr.lv - 2);
+        patch(a0, a1, fr.lv / 2 - wv / 2, fr.lv / 2 + wv / 2, antGhost, ft.thick ?? 8);
       } else if (ft.kind === 'antenna') {
         // folded flat along the face
         const len = Math.min(ft.length ?? (u1 - u0), u1 - u0);
@@ -365,22 +419,28 @@ export class Viewer {
         }
       } else if (ft.kind === 'vent') {
         this.addTagged('air', new THREE.ArrowHelper(n, start, 30, this.colors.air.getHex(), 8, 6));
-      } else if (ft.kind === 'antenna' && !ft.foldedOnly) {
+      } else if (ft.kind === 'antenna') {
         // raised: the antenna swings up to point away from the device's bottom
         const up = new THREE.Vector3(0, 0, 1).applyMatrix3(rot).normalize();
         // the hinge is at one end of the folded antenna: the back end unless the preset says otherwise
-        const ends = [ft.from, ft.to].map((t) => [0, 1, 2].map((k) => fr.o[k] + fr.u[k] * ((t / 100) * fr.lu) + fr.v[k] * fr.lv * 0.5 + NORMAL[ft.face][k] * 4));
-        const toward = ft.hinge ?? 'back';
-        const score = (/** @type {number[]} */ q) => (toward === 'back' ? q[1] : toward === 'front' ? -q[1] : toward === 'right' ? q[0] : toward === 'left' ? -q[0] : toward === 'top' ? q[2] : -q[2]);
-        const hingeLocal = score(ends[0]) >= score(ends[1]) ? ends[0] : ends[1];
-        const hinge = new THREE.Vector3(...hingeLocal).applyMatrix4(m);
+        const t0 = Math.min(ft.from, ft.to), t1 = Math.max(ft.from, ft.to);
+        const atStart = hingeAtStart(ft, fr);
         const len = ft.length ?? 80;
-        const ghost = new THREE.Mesh(
-          new THREE.CylinderGeometry(4, 4, len, 12),
-          new THREE.MeshStandardMaterial({ color: this.colors.wave, transparent: true, opacity: 0.35 }),
-        );
-        ghost.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-        ghost.position.copy(hinge.clone().add(up.clone().multiplyScalar(len / 2)));
+        const w = ft.width ?? 8, th = ft.thick ?? 8;
+        // flat paddles stand beside the face with their wide side along it; round ones are rods
+        const uHinge = ((atStart ? t0 : t1) / 100) * fr.lu + (atStart ? 1 : -1) * w / 2;
+        const local = [0, 1, 2].map((k) => fr.o[k] + fr.u[k] * uHinge + fr.v[k] * fr.lv * 0.5 + NORMAL[ft.face][k] * (th / 2 + 0.5));
+        const base = new THREE.Vector3(...local).applyMatrix4(m);
+        const along = new THREE.Vector3(...fr.u).applyMatrix3(rot).normalize();
+        const geo = ft.width ? paddleGeometry(w, len, th) : new THREE.CylinderGeometry(4, 4, len, 12).translate(0, len / 2, 0);
+        const ghost = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: this.colors.wave, transparent: true, opacity: 0.4 }));
+        // local frame of the paddle: x across its width (along the face), y up its length, z its thickness
+        const zAxis = n.clone();
+        const yAxis = up.clone();
+        const xAxis = along.clone().sub(yAxis.clone().multiplyScalar(along.dot(yAxis))).normalize();
+        ghost.matrix.makeBasis(xAxis, yAxis, xAxis.clone().cross(yAxis)).setPosition(base);
+        ghost.matrixAutoUpdate = false;
+        void zAxis;
         this.addTagged('waves', ghost);
       }
     }
