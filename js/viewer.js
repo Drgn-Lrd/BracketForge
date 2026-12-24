@@ -217,6 +217,7 @@ export class Viewer {
     const screenMat = new THREE.MeshStandardMaterial({ color: this.colors.screen, emissive: this.colors.screen, emissiveIntensity: 0.25 });
     const ventMat = new THREE.MeshStandardMaterial({ color: this.colors.vent, roughness: 0.9 });
     const antMat = new THREE.MeshStandardMaterial({ color: this.colors.antenna, roughness: 0.5 });
+    const antGhost = new THREE.MeshStandardMaterial({ color: this.colors.antenna, roughness: 0.5, transparent: true, opacity: 0.35, depthWrite: false });
     for (const ft of p.device.features) {
       const fr = faceFrame(ft.face, s);
       const n = NORMAL[ft.face];
@@ -261,6 +262,11 @@ export class Viewer {
           const uc = u0 + (u1 - u0) * ((i + 0.5) / slots);
           patch(uc - 1.2, uc + 1.2, v0, v1, ventMat, 0.5);
         }
+      } else if (ft.kind === 'antenna' && ft.hingeOnly) {
+        // only where it hinges; the raised antenna is drawn with the arrows
+      } else if (ft.kind === 'antenna' && ft.foldedOnly) {
+        // folded flat over the face, see-through so what's under it still shows
+        patch(u0, u1, fr.lv * 0.08, fr.lv * 0.92, antGhost, 7);
       } else if (ft.kind === 'antenna') {
         // folded flat along the face
         const len = Math.min(ft.length ?? (u1 - u0), u1 - u0);
@@ -359,7 +365,7 @@ export class Viewer {
         }
       } else if (ft.kind === 'vent') {
         this.addTagged('air', new THREE.ArrowHelper(n, start, 30, this.colors.air.getHex(), 8, 6));
-      } else if (ft.kind === 'antenna') {
+      } else if (ft.kind === 'antenna' && !ft.foldedOnly) {
         // raised: the antenna swings up to point away from the device's bottom
         const up = new THREE.Vector3(0, 0, 1).applyMatrix3(rot).normalize();
         // the hinge is at one end of the folded antenna: the back end unless the preset says otherwise

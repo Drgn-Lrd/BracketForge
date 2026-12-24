@@ -25,6 +25,8 @@
  * @property {number} [count] number of ports, for the preview model
  * @property {number} [length] antenna length in mm, for the preview model
  * @property {'back'|'front'|'left'|'right'|'top'|'bottom'} [hinge] which end of a folded antenna it swings up from (back by default)
+ * @property {boolean} [hingeOnly] an antenna's hinge spot: drawn raised from there, not folded
+ * @property {boolean} [foldedOnly] where an antenna lies folded: drawn folded, not raised
  * @property {number} [vfrom] top and bottom faces only: front-to-back start, percent (defaults to `from`)
  * @property {number} [vto] top and bottom faces only: front-to-back end, percent (defaults to `to`)
  */
@@ -125,12 +127,15 @@ const RAW = [
     size: { w: 130, d: 91, h: 34 },
     sizeSource: 'GL.iNet’s product page',
     sizeConfirmed: true,
-    note: 'Ports are all on the back. The two antennas hinge at the front corners beside the display, fold back along the sides, and stand straight up when raised (from your photo).',
+    note: 'From your photos: power, two 2.5G Ethernet ports and USB 3.0 on the back; the touchscreen on the front; vents, a slide switch and a button on the left side. The two antennas hinge at the front corners, fold down across the front, and stand straight up when raised. The right side and exact spots are estimated.',
     weight: 0.295,
     features: [
-      { face: 'back', kind: 'ports', from: 5, to: 95, label: 'WAN, LAN, USB-A, USB-C power', count: 2 },
-      { face: 'left', kind: 'antenna', from: 8, to: 92, label: 'Antenna', length: 80, hinge: 'front' },
-      { face: 'right', kind: 'antenna', from: 8, to: 92, label: 'Antenna', length: 80, hinge: 'front' },
+      { face: 'back', kind: 'ports', from: 5, to: 95, label: 'USB-C power, WAN, LAN, USB 3.0', count: 4 },
+      { face: 'left', kind: 'vent', from: 5, to: 68, label: 'Vents' },
+      { face: 'right', kind: 'vent', from: 32, to: 95, label: 'Vents (estimated)' },
+      { face: 'left', kind: 'antenna', from: 74, to: 100, label: 'Antenna hinge', length: 110, hinge: 'front', hingeOnly: true },
+      { face: 'right', kind: 'antenna', from: 0, to: 26, label: 'Antenna hinge', length: 110, hinge: 'front', hingeOnly: true },
+      { face: 'front', kind: 'antenna', from: 3, to: 97, label: 'Antennas folded', foldedOnly: true },
       { face: 'front', kind: 'screen', from: 20, to: 80, label: 'Touchscreen' },
     ],
     wallFace: 'bottom',

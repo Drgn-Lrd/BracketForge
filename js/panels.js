@@ -29,6 +29,7 @@ export const ITEMS = {
   reset: { w: 1.6, h: 1.6, shape: 'round', port: false, label: 'Reset' },
   led: { w: 2.4, h: 2.4, shape: 'round', port: false, label: 'LED' },
   mic: { w: 1.4, h: 1.4, shape: 'round', port: false, label: 'Mic' },
+  slider: { w: 10.0, h: 4.5, shape: 'pill', port: false, label: 'Switch' },
 };
 
 /** @typedef {{ at: number, v?: number, items: string[], gap?: number }} Group */
@@ -67,10 +68,10 @@ export const PANELS = {
     },
   },
   'glinet-slate7': {
-    source: 'ports from GL.iNet’s list; their order on the back is estimated',
+    source: 'back measured off your photos; the left side’s switch and button spots are estimated from them',
     faces: {
-      back: [{ at: 50, items: ['usbc', 'usba', 'rj45', 'rj45'], gap: 6 }],
-      left: [{ at: 50, items: ['button'] }],
+      back: [{ at: 11, items: ['usbc'] }, { at: 45.5, items: ['rj45', 'rj45'], gap: 1.2 }, { at: 74, items: ['usba'] }],
+      left: [{ at: 42, v: 22, items: ['slider'] }, { at: 57, v: 22, items: ['button'] }],
     },
   },
   'beelink-eqi12': {

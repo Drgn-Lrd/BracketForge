@@ -46,8 +46,10 @@ for (const dev of devices) {
         // the device fits: no material inside its own box
         const inside = materialIn(r, P.min.map((v, k) => v + (k === 2 ? 0.05 : 0.05)), P.max.map((v) => v - 0.05));
         assert(inside < 0.5, `material inside the device space: ${inside.toFixed(2)} mm3`);
-        // every perimeter feature has a clear path straight out
+        // every perimeter feature has a clear path straight out (snap arms may stand over vents, and say so)
+        const armsOverVents = r.notes.some((n) => /over part of the side vents/.test(n));
         for (const z of P.zones) {
+          if (armsOverVents && z.kind === 'vent') continue;
           let a, b;
           const reach = 30;
           if (z.side === 'left') { a = [z.min[0] - reach, z.min[1], P.min[2] + 0.1]; b = [z.min[0], z.max[1], P.max[2]]; }
@@ -109,10 +111,10 @@ for (const [baseId, topId, hold] of [['ugreen-cm953', 'glinet-slate7', 'wrap'], 
       const path = materialIn(base, [cx0 + 0.1, cy1 - 0.1, PA.min[2] + 0.1], [cx1 - 0.1, cy1 + 40, PA.max[2] + 0.4]);
       assert(path < 0.5, 'something stands in the slide-in path: ' + path.toFixed(1));
     }
-    const overVents = asm.notes.some((n) => /beside the side vents/.test(n));
+    const overVents = asm.notes.some((n) => /beside the side vents|over part of the side vents/.test(n));
     corridorsClear(base, PA, overVents);
     corridorsClear(top, PA);
-    corridorsClear(top, PB);
+    corridorsClear(top, PB, overVents);
     const inA = materialIn(base, PA.min.map((v) => v + 0.05), PA.max.map((v) => v - 0.05)) + materialIn(top, PA.min.map((v) => v + 0.05), PA.max.map((v) => v - 0.05));
     assert(inA < 0.5, 'something inside the first device: ' + inA.toFixed(2));
     const inB = materialIn(top, PB.min.map((v) => v + 0.05), PB.max.map((v) => v - 0.05)) + materialIn(base, PB.min.map((v) => v + 0.05), PB.max.map((v) => v - 0.05));
@@ -155,10 +157,11 @@ for (const side of ['right', 'left', 'above', 'below']) for (const screws of ['h
     assert(Math.abs(asm.min[2]) < 0.01, 'not on the bed');
     assert(asm.base.holes.length >= 4, 'only ' + asm.base.holes.length + ' screws');
     const [PA, PB] = asm.placed;
+    const armsOverVents = asm.notes.some((n) => /over part of the side vents/.test(n));
     for (const P of [PA, PB]) {
       const inside = materialIn(part, P.min.map((v) => v + 0.05), P.max.map((v) => v - 0.05));
       assert(inside < 0.5, 'something inside a device: ' + inside.toFixed(2));
-      corridorsClear(part, P);
+      corridorsClear(part, P, armsOverVents);
     }
     const apart = side === 'right' ? PB.min[0] - PA.max[0] : side === 'left' ? PA.min[0] - PB.max[0] : side === 'above' ? PB.min[1] - PA.max[1] : PA.min[1] - PB.max[1];
     assert(apart > 40, 'devices too close: ' + apart.toFixed(1));

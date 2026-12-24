@@ -139,6 +139,9 @@ export function buildBracket(wasm, placed, options = {}) {
     }
     /** @type {any[]} */
     const solids = [];
+    /** @type {any[]} pieces added after the openings are cut */
+    const late = [];
+    let toLate = false;
     solids.push(rbox(px0, py0, px1, py1, 0, o.plate, o.screws === 'plate' ? 5 : 3));
 
     // ---- ears: small round tabs flat on the wall, near the corners
@@ -228,11 +231,11 @@ export function buildBracket(wasm, placed, options = {}) {
       // click over the upper edge. Tilt the device in bottom first, then press the top.
       // Hooks and arms only go where that side is free of ports, antennas and vents.
       /** @param {Side} side @returns {number[][]} free stretches, in X for down/up and Y for left/right */
-      const freeOn = (side) => {
+      const freeOn = (side, overVents = false) => {
         const k = side === 'left' || side === 'right' ? 1 : 0;
         let free = [k ? [cy0, cy1] : [cx0, cx1]];
         for (const z of P.zones) {
-          if (z.side !== side) continue;
+          if (z.side !== side || (overVents && z.kind === 'vent')) continue;
           const b0 = z.min[k] - o.margin - 0.5, b1 = z.max[k] + o.margin + 0.5;
           free = free.flatMap(([f0, f1]) => {
             const r = [];
@@ -249,6 +252,7 @@ export function buildBracket(wasm, placed, options = {}) {
        * @param {boolean} flex thinner wall and a lead-in chamfer, so it bends out as the device goes in
        */
       const clip = (side, a0, a1, reach, flex) => {
+        const out = toLate ? late : solids;
         const t = flex ? o.wall - 0.6 : o.wall;
         const zb = zt;
         const ch = flex ? reach : 0.4;
@@ -257,14 +261,14 @@ export function buildBracket(wasm, placed, options = {}) {
         const sg = side === 'left' || side === 'down' ? 1 : -1; // inward
         const outer = e - sg * t;
         const lo = Math.min(outer, e), hi = Math.max(outer, e);
-        solids.push(vert ? box([lo, a0, 0], [hi, a1, lipTop]) : box([a0, lo, 0], [a1, hi, lipTop]));
+        out.push(vert ? box([lo, a0, 0], [hi, a1, lipTop]) : box([a0, lo, 0], [a1, hi, lipTop]));
         const pts = [];
         for (const a of [a0, a1]) {
           for (const [n, z] of [[outer, zb], [e + sg * reach, zb], [e + sg * reach, zb + 0.6], [outer, zb + 0.6 + ch + 0.6], [e, zb + 0.6 + ch]]) {
             pts.push(vert ? [n, a, z] : [a, n, z]);
           }
         }
-        solids.push(hull(pts));
+        out.push(hull(pts));
       };
       /** @param {Side} side @param {number[][]} spans @param {boolean} flex @param {number} minLen */
       const clipsIn = (side, spans, flex, minLen) => {
@@ -284,8 +288,8 @@ export function buildBracket(wasm, placed, options = {}) {
       };
       const midY = (cy0 + cy1) / 2;
       /** stretches of a left or right side in its lower or upper half */
-      const half = (/** @type {Side} */ side, /** @type {boolean} */ upper) =>
-        freeOn(side).map(([f0, f1]) => (upper ? [Math.max(f0, midY), f1] : [f0, Math.min(f1, midY)])).filter(([f0, f1]) => f1 > f0);
+      const half = (/** @type {Side} */ side, /** @type {boolean} */ upper, overVents = false) =>
+        freeOn(side, overVents).map(([f0, f1]) => (upper ? [Math.max(f0, midY), f1] : [f0, Math.min(f1, midY)])).filter(([f0, f1]) => f1 > f0);
       // hooks: along the bottom, plus short legs up the sides at the bottom corners
       let hooks = clipsIn('down', freeOn('down'), false, 6);
       for (const side of /** @type {Side[]} */ (['left', 'right'])) {
@@ -301,6 +305,13 @@ export function buildBracket(wasm, placed, options = {}) {
       // arms: along the top, or high on the sides if the top is all ports
       let arms = clipsIn('up', freeOn('up'), true, 10);
       if (!arms) arms = clipsIn('left', half('left', true), true, 8) + clipsIn('right', half('right', true), true, 8);
+      if (!arms) {
+        // these stand where the vent openings get cut, so they go on after the cuts
+        toLate = true;
+        arms = clipsIn('left', half('left', true, true), true, 8) + clipsIn('right', half('right', true, true), true, 8);
+        toLate = false;
+        if (arms) notes.push('The snap arms sit over part of the side vents, since the top end and the rest of the sides are busy; each arm covers only a thin strip.');
+      }
       if (!hooks || !arms) notes.push('There’s too little free edge for snap clips on this device, so the full wrap holds it better.');
       void lenX; void lenY;
     }
@@ -360,6 +371,7 @@ export function buildBracket(wasm, placed, options = {}) {
     }
 
     if (cut.length) part = keep(part.subtract(keep(Manifold.union(cut))));
+    if (late.length) part = keep(Manifold.union([part, ...late]));
     // ears and lip pieces can end up as loose islands after cutting; keep only pieces that touch the plate
     const pieces = keep(part.decompose());
     /** @type {any[]} */
