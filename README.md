@@ -14,10 +14,10 @@ It runs entirely in your browser: nothing is uploaded.
   there, so a bracket can't block a cable, an antenna or the air flow. Vents on the face against the wall get a
   window in the plate.
 - **On the wall:** any face against the wall, any side pointing down.
-- **Screws:** hidden under the device, small round ears at the corners, or a solid plate that reaches past the
-  device with slotted holes for leveling. Ears and the plate go along the top by default, clear of cables that
-  hang down; top and bottom, or left and right, are options. Vents on the face against the wall can get a window
-  in the plate, or the plate can stay solid. Countersunk holes
+- **Screws (4 in every style):** hidden under the device on a solid plate; ears inside, under the device, on an
+  open frame; small round ears outside at the corners; or a solid plate that reaches past the device, with slotted
+  holes for leveling. Ears and the plate go top and bottom by default, or left and right, or top only (2 screws).
+  The plate stays solid under vents unless you choose to open it. Countersunk holes
   for #6, #8 or #10 flat heads (M3.5, M4, M5), or plain holes for pan heads.
 - **Holding:** full wrap (the device slides in from the top under the side lips) or snap in (hook the bottom edge
   under rigid hooks, then press the top until flexing arms click). Clips only go where an edge is free of ports,

@@ -13,7 +13,8 @@
 
 /**
  * @typedef {object} BracketOptions
- * @property {'hidden'|'outside'|'plate'|'none'} screws where the screws go
+ * @property {'hidden'|'inside'|'outside'|'plate'|'none'} screws where the screws go: solid plate under the device,
+ *   ears inside under the device on an open frame, ears outside, or a solid plate past the device
  * @property {'wrap'|'snap'} hold full wrap (slide in from the top) or snap in
  * @property {'auto'|'top'|'x'|'y'} earAxis where ears or the extended plate go: top (default), top and bottom (y), or left and right (x)
  * @property {number} fit gap around the device, each side
@@ -29,7 +30,7 @@
  * @property {{ x: number, y: number, size: number, top: number }[]} [posts] columns from the plate up to `top`,
  *   each with a pilot hole in its top for an M3 or #4 screw
  * @property {number[][]} [topHoles] countersunk M3 holes through the plate, from the device side
- * @property {boolean} [ventWindows] open the plate under vents on the face against the wall (default true)
+ * @property {boolean} [ventWindows] open the plate under vents on the face against the wall (default off: solid)
  * @property {number[][]} [windows] extra openings through the plate [x0, y0, x1, y1]
  * @property {{ side: 'left'|'right'|'down'|'up', a: number, w: number, plateTop: number }[]} [clips]
  *   flexing arms just outside the walls that hook over the edge of a stacked part's plate
@@ -124,7 +125,7 @@ export function buildBracket(wasm, placed, options = {}) {
     // Ears and the extended plate go along the top by default, where they stay clear of
     // cables that hang down; 'y' is top and bottom, 'x' is left and right.
     void fracX; void fracY;
-    const earAxis = o.earAxis === 'auto' || o.earAxis === 'top' ? 'top' : o.earAxis;
+    const earAxis = o.earAxis === 'auto' ? 'y' : o.earAxis;
     /** @type {number[]} */
     const ySides = earAxis === 'top' ? [1] : [-1, 1];
 
@@ -149,7 +150,7 @@ export function buildBracket(wasm, placed, options = {}) {
       if (earAxis === 'x') {
         for (const sgn of [-1, 1]) {
           const xe = sgn < 0 ? ox0 : ox1;
-          for (const yc of lenY > 70 ? [oy0 + earW / 2 + 2, oy1 - earW / 2 - 2] : [(oy0 + oy1) / 2]) {
+          for (const yc of lenY > earW * 2 + 6 ? [oy0 + earW / 2 + 2, oy1 - earW / 2 - 2] : [(oy0 + oy1) / 2]) {
             const xa = sgn < 0 ? xe - earLen : xe - 4, xb = sgn < 0 ? xe + 4 : xe + earLen;
             solids.push(rbox(xa, yc - earW / 2, xb, yc + earW / 2, 0, o.plate, earW / 2 - 0.5));
             holes.push([xe + sgn * (earLen - earW / 2), yc]);
@@ -158,7 +159,7 @@ export function buildBracket(wasm, placed, options = {}) {
       } else {
         for (const sgn of ySides) {
           const ye = sgn < 0 ? oy0 : oy1;
-          for (const xc of lenX > 70 ? [ox0 + earW / 2 + 2, ox1 - earW / 2 - 2] : [(ox0 + ox1) / 2]) {
+          for (const xc of lenX > earW * 2 + 6 ? [ox0 + earW / 2 + 2, ox1 - earW / 2 - 2] : [(ox0 + ox1) / 2]) {
             const ya = sgn < 0 ? ye - earLen : ye - 4, yb = sgn < 0 ? ye + 4 : ye + earLen;
             solids.push(rbox(xc - earW / 2, ya, xc + earW / 2, yb, 0, o.plate, earW / 2 - 0.5));
             holes.push([xc, ye + sgn * (earLen - earW / 2)]);
@@ -171,23 +172,32 @@ export function buildBracket(wasm, placed, options = {}) {
       const slot = 6;
       if (earAxis === 'x') {
         for (const x of [(px0 + ox0) / 2, (px1 + ox1) / 2]) {
-          for (const y of lenY > 80 ? [oy0 + (oy1 - oy0) * 0.25, oy0 + (oy1 - oy0) * 0.75] : [(oy0 + oy1) / 2]) holes.push([x, y, 0]);
+          for (const y of lenY > 40 ? [oy0 + (oy1 - oy0) * 0.25, oy0 + (oy1 - oy0) * 0.75] : [(oy0 + oy1) / 2]) holes.push([x, y, 0]);
         }
       } else {
         for (const sgn of ySides) {
           const y = sgn < 0 ? (py0 + oy0) / 2 : (py1 + oy1) / 2;
-          for (const x of lenX > 80 ? [ox0 + (ox1 - ox0) * 0.25, ox0 + (ox1 - ox0) * 0.75] : [(ox0 + ox1) / 2]) holes.push([x, y, slot]);
+          for (const x of lenX > 40 ? [ox0 + (ox1 - ox0) * 0.22, ox0 + (ox1 - ox0) * 0.78] : [(ox0 + ox1) / 2]) holes.push([x, y, slot]);
         }
       }
     }
 
     // ---- plate windows for vents on the wall face
-    const windows = o.ventWindows === false ? [] : P.zones.filter((z) => z.side === 'wall');
+    const windows = o.ventWindows ? P.zones.filter((z) => z.side === 'wall') : [];
     const inWindow = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ pad) =>
       windows.some((w) => x > w.min[0] - pad && x < w.max[0] + pad && y > w.min[1] - pad && y < w.max[1] + pad);
 
     // ---- hidden screws under the device
-    if (o.screws === 'hidden' || o.screws === 'plate') {
+    /** @type {number[][]} ears inside: round tabs at the inner corners, under the device */
+    const insideTabs = [];
+    const tabR = Math.max(8, o.headD / 2 + 3.5);
+    if (o.screws === 'inside') {
+      for (const [x, y] of [[cx0 + tabR, cy0 + tabR], [cx1 - tabR, cy0 + tabR], [cx0 + tabR, cy1 - tabR], [cx1 - tabR, cy1 - tabR]]) {
+        insideTabs.push([x, y]);
+        holes.push([x, y]);
+      }
+    }
+    if (o.screws === 'hidden') {
       const inset = Math.max(o.headD / 2 + 4, 9);
       const ix0 = cx0 + inset, ix1 = cx1 - inset, iy0 = cy0 + inset, iy1 = cy1 - inset;
       /** @type {number[][]} */
@@ -196,8 +206,7 @@ export function buildBracket(wasm, placed, options = {}) {
       else if (ix1 - ix0 >= iy1 - iy0) cand = [[ix0, (cy0 + cy1) / 2], [ix1, (cy0 + cy1) / 2]];
       else cand = [[(cx0 + cx1) / 2, iy0], [(cx0 + cx1) / 2, iy1]];
       cand = cand.filter(([x, y]) => !inWindow(x, y, o.headD / 2 + 2));
-      const want = o.screws === 'plate' ? 2 : (P.device.weight ?? 0.5) > 0.8 ? 4 : 2;
-      holes.push(...cand.slice(0, want));
+      holes.push(...cand.slice(0, 4));
       if (cand.length === 0) notes.push('The vent window leaves no room for screws under the device, so pick ears or the extended plate.');
     }
 
@@ -314,7 +323,7 @@ export function buildBracket(wasm, placed, options = {}) {
       else if (z.side === 'down') cut.push(box([z.min[0] - m, oy0 - 1, o.plate], [z.max[0] + m, cy0 + o.lip + 1, top]));
       else if (z.side === 'up') cut.push(box([z.min[0] - m, cy1 - o.lip - 1, o.plate], [z.max[0] + m, oy1 + 1, top]));
       else if (z.side === 'out') cut.push(box([Math.max(z.min[0] - m, cx0), Math.max(z.min[1] - m, cy0), zt - EPS], [Math.min(z.max[0] + m, cx1), Math.min(z.max[1] + m, cy1), top]));
-      else if (z.side === 'wall') { if (o.ventWindows !== false) cut.push(box([z.min[0], z.min[1], -1], [z.max[0], z.max[1], o.plate + 1])); }
+      else if (z.side === 'wall') { if (o.ventWindows) cut.push(box([z.min[0], z.min[1], -1], [z.max[0], z.max[1], o.plate + 1])); }
       open.add(z.side);
     }
 
@@ -338,6 +347,10 @@ export function buildBracket(wasm, placed, options = {}) {
       cut.push(keep(Manifold.cylinder(lipTop + 1, 3.3, 3.3, SEG).translate([x, y, o.plate])));
     }
     for (const [x0, y0, x1, y1] of o.windows ?? []) cut.push(box([x0, y0, -1], [x1, y1, o.plate + 1]));
+    const ledge = 4;
+    if (o.screws === 'inside' && cx1 - cx0 > 2 * ledge + 10 && cy1 - cy0 > 2 * ledge + 10) {
+      cut.push(box([cx0 + ledge, cy0 + ledge, -1], [cx1 - ledge, cy1 - ledge, o.plate + 1]));
+    }
 
     if (cut.length) part = keep(part.subtract(keep(Manifold.union(cut))));
     // ears and lip pieces can end up as loose islands after cutting; keep only pieces that touch the plate
@@ -354,6 +367,28 @@ export function buildBracket(wasm, placed, options = {}) {
     }
     if (dropped) notes.push(`${dropped} small loose piece${dropped > 1 ? 's were' : ' was'} left after cutting the openings and removed.`);
     part = kept.length === 1 ? kept[0] : keep(Manifold.union(kept));
+
+    // ---- ears inside: round tabs reaching in from the corners of the open frame
+    if (insideTabs.length) {
+      const tabs = insideTabs.map(([x, y]) => {
+        const sx = x < (cx0 + cx1) / 2 ? -1 : 1, sy = y < (cy0 + cy1) / 2 ? -1 : 1;
+        // a round pad joined to the corner by a square, so it reads as an ear growing out of the frame
+        const disc = keep(Manifold.cylinder(o.plate, tabR, tabR, SEG).translate([x, y, 0]));
+        const corner = box([Math.min(x, x + sx * (tabR + 1)), Math.min(y, y + sy * (tabR + 1)), 0], [Math.max(x, x + sx * (tabR + 1)), Math.max(y, y + sy * (tabR + 1)), o.plate]);
+        return keep(disc.add(corner));
+      });
+      let t = keep(Manifold.union(tabs));
+      const hc = [];
+      for (const [x, y] of insideTabs) {
+        hc.push(keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, SEG).translate([x, y, -1])));
+        if (o.headD > 0) {
+          const depth = (o.headD - o.screwD) / 2;
+          hc.push(keep(Manifold.cylinder(depth + EPS, o.screwD / 2, o.headD / 2, SEG).translate([x, y, o.plate - depth])));
+        }
+      }
+      t = keep(t.subtract(keep(Manifold.union(hc))));
+      part = keep(part.add(t));
+    }
 
     // ---- posts for a stacked part (added after the openings are cut, so they stay whole)
     if (o.posts?.length) {

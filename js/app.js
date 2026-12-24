@@ -376,7 +376,7 @@ function showResult(asm, o) {
   });
   const sc = SCREWS[/** @type {keyof typeof SCREWS} */ (state.screw)];
   const holes = asm.base.holes?.length ?? 0;
-  li('ok', `${holes} wall screws, ${sc.label}.${o.screws === 'hidden' && !state.vesaWall ? ' Screw the bracket up first; the device covers the screws.' : ''}`);
+  li('ok', `${holes} wall screws, ${sc.label}.${(o.screws === 'hidden' || o.screws === 'inside') && !state.vesaWall ? ' Screw the bracket up first; the device covers the screws.' : ''}`);
   for (const n of asm.notes) li('wip', n);
 }
 

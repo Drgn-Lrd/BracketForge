@@ -33,7 +33,7 @@ function materialIn(res, a, b) {
 
 const devices = [...PRESETS, customDevice()];
 for (const dev of devices) {
-  for (const screws of ['hidden', 'outside', 'plate']) {
+  for (const screws of ['hidden', 'inside', 'outside', 'plate']) {
     for (const hold of ['wrap', 'snap']) {
       test(`${dev.id} ${screws} ${hold}`, () => {
         const P = place(dev, { wallFace: dev.wallFace, downFace: dev.downFace, z0: 4 });
@@ -42,7 +42,7 @@ for (const dev of devices) {
         assert(r.min[2] > -0.01 && r.min[2] < 0.01, 'does not sit on the bed');
         const sx = r.max[0] - r.min[0], sy = r.max[1] - r.min[1];
         if (dev.size.w < 200) assert(sx <= 270 && sy <= 270, `too big for the bed: ${sx.toFixed(1)} x ${sy.toFixed(1)}`);
-        assert(r.holes.length >= 2, 'fewer than two screws');
+        assert(r.holes.length >= 4 || (screws === 'outside' && (dev.size.d < 45 || dev.size.w < 45)), `only ${r.holes.length} screws`);
         // the device fits: no material inside its own box
         const inside = materialIn(r, P.min.map((v, k) => v + (k === 2 ? 0.05 : 0.05)), P.max.map((v) => v - 0.05));
         assert(inside < 0.5, `material inside the device space: ${inside.toFixed(2)} mm3`);

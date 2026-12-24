@@ -131,7 +131,8 @@
       <div class="form">
         <fieldset class="choice">
           <legend>Screws</legend>
-          <label><input type="radio" name="screws" value="hidden" checked> Hidden under the device</label>
+          <label><input type="radio" name="screws" value="hidden" checked> Hidden under the device, solid plate</label>
+          <label><input type="radio" name="screws" value="inside"> Ears inside, under the device</label>
           <label><input type="radio" name="screws" value="outside"> Ears outside</label>
           <label><input type="radio" name="screws" value="plate"> Solid plate past the device</label>
         </fieldset>
@@ -142,9 +143,9 @@
         </fieldset>
         <label>Ears or plate on
           <select id="ear-axis" class="mk-input">
-            <option value="top">Top</option>
             <option value="y">Top and bottom</option>
             <option value="x">Left and right</option>
+            <option value="top">Top only (2 screws)</option>
           </select>
         </label>
         <label>Screw
@@ -170,7 +171,7 @@
         <label>Snap catch <output id="o-snap"></output>
           <input id="snap" type="range" min="0.6" max="2" step="0.1" value="1.2">
         </label>
-        <label class="check"><input id="vent-windows" type="checkbox" checked> Open the plate under vents</label>
+        <label class="check"><input id="vent-windows" type="checkbox"> Open the plate under vents</label>
         <label>Room around ports <output id="o-margin"></output>
           <input id="margin" type="range" min="0" max="8" step="0.5" value="2">
         </label>
