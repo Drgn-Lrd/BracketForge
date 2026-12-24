@@ -165,23 +165,6 @@ export const PRESETS = [
     downFace: 'back',
   },
   {
-    id: 'apple-mac-mini-m4',
-    name: 'Apple Mac mini (M4, 2024)',
-    kind: 'minipc',
-    size: { w: 127, d: 127, h: 50 },
-    sizeSource: 'Apple’s tech specs',
-    sizeConfirmed: true,
-    note: 'Air comes in under the base, so the plate under it gets a window.',
-    weight: 0.67,
-    features: [
-      { face: 'front', kind: 'ports', from: 30, to: 70, label: 'USB-C × 2, headphone jack', count: 2 },
-      { face: 'back', kind: 'ports', from: 10, to: 90, label: 'Power, Ethernet, HDMI, Thunderbolt × 3', count: 5 },
-      { face: 'bottom', kind: 'vent', from: 15, to: 85, label: 'Air intake' },
-    ],
-    wallFace: 'bottom',
-    downFace: 'back',
-  },
-  {
     id: 'beelink-ser8',
     name: 'Beelink SER8',
     kind: 'minipc',
