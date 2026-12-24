@@ -16,8 +16,9 @@ It runs entirely in your browser: nothing is uploaded.
 - **On the wall:** any face against the wall, any side pointing down.
 - **Screws:** hidden under the device, ears outside, or a full plate with screws inside and out. Countersunk holes
   for #6, #8 or #10 flat heads (M3.5, M4, M5), or plain holes for pan heads.
-- **Holding:** full wrap (the device slides in from the top under the side lips) or snap in (flexing arms catch the
-  front edge, with rests along the bottom).
+- **Holding:** full wrap (the device slides in from the top under the side lips) or snap in (hook the bottom edge
+  under rigid hooks, then press the top until flexing arms click). Clips only go where an edge is free of ports,
+  antennas and vents.
 - **Preview:** the bracket on the wall with a model of the device, arrows for which way the cables go,
   the antennas shown raised, and a view of the bracket as it lies on the bed.
 - **3MF export:** laid flat on a 270 mm bed (Snapmaker U1 size), wall side down, so it prints without supports.

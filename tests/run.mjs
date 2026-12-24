@@ -59,8 +59,13 @@ for (const dev of devices) {
           assert(v < 0.5, `${z.label} on the ${z.side} side is blocked (${v.toFixed(1)} mm3)`);
         }
         // the device is held: something over its front face, unless every edge is a port
-        const over = materialIn(r, [P.min[0] - 1, P.min[1] - 1, P.max[2]], [P.max[0] + 1, P.max[1] + 1, P.max[2] + 5]);
-        assert(over > 1 || P.zones.length >= 3, 'nothing holds the device against the wall');
+        // the device is held: lips over its front face near both the bottom and the top edge
+        const band = (y0, y1) => materialIn(r, [P.min[0] - 1, y0, P.max[2]], [P.max[0] + 1, y1, P.max[2] + 6]);
+        const h = P.max[1] - P.min[1];
+        const low = band(P.min[1] - 1, P.min[1] + h * 0.35), high = band(P.max[1] - h * 0.35, P.max[1] + 1);
+        assert(low > 1, 'nothing holds the lower part of the device');
+        if (hold === 'snap') assert(high > 1, 'nothing holds the upper part of the device');
+        else assert(high > 1 || P.zones.some((z) => z.side === 'up'), 'nothing holds the upper part of the device');
       });
     }
   }

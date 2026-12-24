@@ -183,62 +183,90 @@ export function buildBracket(wasm, placed, options = {}) {
 
     // ---- walls and lips
     const hold = o.hold;
-    const snapAxis = fracX <= fracY ? 'x' : 'y'; // arms on left+right when x
 
     if (hold === 'wrap') {
       const body = rbox(ox0, oy0, ox1, oy1, 0, lipTop, 3);
       solids.push(body);
     } else {
-      // snap arms
-      const armW = 16;
-      /** @param {Side} side */
-      const arms = (side) => {
-        const along = side === 'left' || side === 'right' ? lenY : lenX;
-        const n = Math.max(1, Math.min(4, Math.round(along / 55)));
-        const w = Math.min(armW, along * 0.4);
-        for (let i = 0; i < n; i++) {
-          const c = -along / 2 + along * ((i + 0.5) / n);
-          addArm(side, c, w);
+      // Snap in: rigid hooks along the bottom catch the lower edge, flexing arms at the top
+      // click over the upper edge. Tilt the device in bottom first, then press the top.
+      // Hooks and arms only go where that side is free of ports, antennas and vents.
+      /** @param {Side} side @returns {number[][]} free stretches, in X for down/up and Y for left/right */
+      const freeOn = (side) => {
+        const k = side === 'left' || side === 'right' ? 1 : 0;
+        let free = [k ? [cy0, cy1] : [cx0, cx1]];
+        for (const z of P.zones) {
+          if (z.side !== side) continue;
+          const b0 = z.min[k] - o.margin - 0.5, b1 = z.max[k] + o.margin + 0.5;
+          free = free.flatMap(([f0, f1]) => {
+            const r = [];
+            if (b0 > f0) r.push([f0, Math.min(f1, b0)]);
+            if (b1 < f1) r.push([Math.max(f0, b1), f1]);
+            return r;
+          });
         }
+        return free;
       };
-      /** @param {Side} side @param {number} c along-side center offset from the side's middle @param {number} w */
-      const addArm = (side, c, w) => {
-        const t = o.wall - 0.6; // a little thinner than a wrap wall so it flexes
+      /**
+       * One clip: a wall rising from the plate with a lip over the device's front edge.
+       * @param {Side} side @param {number} a0 @param {number} a1 along-side span @param {number} reach lip reach
+       * @param {boolean} flex thinner wall and a lead-in chamfer, so it bends out as the device goes in
+       */
+      const clip = (side, a0, a1, reach, flex) => {
+        const t = flex ? o.wall - 0.6 : o.wall;
         const zb = zt;
-        const s = o.snap;
-        if (side === 'left' || side === 'right') {
-          const yc = (cy0 + cy1) / 2 + c;
-          const xe = side === 'left' ? cx0 : cx1;
-          const sg = side === 'left' ? 1 : -1; // inward direction
-          const xo = xe - sg * t;
-          solids.push(box([Math.min(xo, xe), yc - w / 2, 0], [Math.max(xo, xe), yc + w / 2, lipTop]));
-          const p = [];
-          for (const y of [yc - w / 2, yc + w / 2]) {
-            p.push([xo, y, zb], [xe + sg * s, y, zb], [xe + sg * s, y, zb + 0.6], [xo, y, zb + 0.6 + s + 0.6], [xe, y, zb + 0.6 + s]);
+        const ch = flex ? reach : 0.4;
+        const vert = side === 'left' || side === 'right';
+        const e = side === 'left' ? cx0 : side === 'right' ? cx1 : side === 'down' ? cy0 : cy1;
+        const sg = side === 'left' || side === 'down' ? 1 : -1; // inward
+        const outer = e - sg * t;
+        const lo = Math.min(outer, e), hi = Math.max(outer, e);
+        solids.push(vert ? box([lo, a0, 0], [hi, a1, lipTop]) : box([a0, lo, 0], [a1, hi, lipTop]));
+        const pts = [];
+        for (const a of [a0, a1]) {
+          for (const [n, z] of [[outer, zb], [e + sg * reach, zb], [e + sg * reach, zb + 0.6], [outer, zb + 0.6 + ch + 0.6], [e, zb + 0.6 + ch]]) {
+            pts.push(vert ? [n, a, z] : [a, n, z]);
           }
-          solids.push(hull(p));
-        } else {
-          const xc = (cx0 + cx1) / 2 + c;
-          const ye = side === 'down' ? cy0 : cy1;
-          const sg = side === 'down' ? 1 : -1;
-          const yo = ye - sg * t;
-          solids.push(box([xc - w / 2, Math.min(yo, ye), 0], [xc + w / 2, Math.max(yo, ye), lipTop]));
-          const p = [];
-          for (const x of [xc - w / 2, xc + w / 2]) {
-            p.push([x, yo, zb], [x, ye + sg * s, zb], [x, ye + sg * s, zb + 0.6], [x, yo, zb + 0.6 + s + 0.6], [x, ye, zb + 0.6 + s]);
-          }
-          solids.push(hull(p));
         }
+        solids.push(hull(pts));
       };
-      if (snapAxis === 'x') { arms('left'); arms('right'); } else { arms('down'); arms('up'); }
-      // rests along the down side carry the weight, unless that side is where the arms are
-      if (snapAxis === 'x') {
-        const restH = Math.min(P.max[2] - P.min[2], 12);
-        const rw = Math.min(14, lenX * 0.25);
-        for (const x of [cx0 + rw / 2, cx1 - rw / 2]) {
-          solids.push(box([x - rw / 2, cy0 - o.wall, 0], [x + rw / 2, cy0, o.plate + restH]));
+      /** @param {Side} side @param {number[][]} spans @param {boolean} flex @param {number} minLen */
+      const clipsIn = (side, spans, flex, minLen) => {
+        let n = 0;
+        for (const [f0, f1] of spans) {
+          const len = f1 - f0;
+          if (len < minLen) continue;
+          const count = Math.max(1, Math.min(3, Math.round(len / 60)));
+          const w = Math.min(flex ? 16 : 14, len / count - 2);
+          for (let i = 0; i < count; i++) {
+            const c = f0 + len * ((i + 0.5) / count);
+            clip(side, c - w / 2, c + w / 2, flex ? o.snap : o.lip, flex);
+            n++;
+          }
+        }
+        return n;
+      };
+      const midY = (cy0 + cy1) / 2;
+      /** stretches of a left or right side in its lower or upper half */
+      const half = (/** @type {Side} */ side, /** @type {boolean} */ upper) =>
+        freeOn(side).map(([f0, f1]) => (upper ? [Math.max(f0, midY), f1] : [f0, Math.min(f1, midY)])).filter(([f0, f1]) => f1 > f0);
+      // hooks: along the bottom, plus short legs up the sides at the bottom corners
+      let hooks = clipsIn('down', freeOn('down'), false, 6);
+      for (const side of /** @type {Side[]} */ (['left', 'right'])) {
+        const low = half(side, false);
+        if (low.length && low[0][0] <= cy0 + 0.01) {
+          const len = Math.min(hooks ? 8 : 16, low[0][1] - low[0][0]);
+          if (len >= 3) { clip(side, cy0, cy0 + len, o.lip, false); hooks++; }
         }
       }
+      if (!hooks) {
+        hooks += clipsIn('left', half('left', false), false, 6) + clipsIn('right', half('right', false), false, 6);
+      }
+      // arms: along the top, or high on the sides if the top is all ports
+      let arms = clipsIn('up', freeOn('up'), true, 10);
+      if (!arms) arms = clipsIn('left', half('left', true), true, 8) + clipsIn('right', half('right', true), true, 8);
+      if (!hooks || !arms) notes.push('There’s too little free edge for snap clips on this device, so the full wrap holds it better.');
+      void lenX; void lenY;
     }
 
     let part = keep(Manifold.union(solids));
@@ -252,7 +280,7 @@ export function buildBracket(wasm, placed, options = {}) {
       cut.push(box([cx0, cy1 - EPS, o.plate], [cx1, oy1 + 1, lipTop + 1]));
       notes.push('The device slides in from the top, under the side lips, and rests on the bottom.');
     } else {
-      notes.push(`It snaps in from the front: the arms flex out ${o.snap} mm and catch the front edge.`);
+      notes.push(`Hook the bottom edge under the bottom hooks, then press the top in until the arms click (they flex ${o.snap} mm).`);
     }
 
     // ---- keep features open
