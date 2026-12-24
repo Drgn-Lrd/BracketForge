@@ -67,12 +67,13 @@
     </section>
     <section>
       <h2>Second level</h2>
-      <p class="small mk-muted">A second part in front of the first device, held on four posts. It prints on its own and screws on.</p>
+      <p class="small mk-muted">Stack a second device in front of the first on a clip-on cradle, or put both flat on one plate.</p>
       <div class="form">
         <label>In front of it
           <select id="top-kind" class="mk-input">
             <option value="none">Nothing</option>
-            <option value="device">Another device</option>
+            <option value="device">Another device, stacked in front</option>
+            <option value="beside">Another device, beside it on one plate</option>
             <option value="vesa">VESA plate (for a mini PC’s VESA bracket)</option>
           </select>
         </label>
@@ -99,6 +100,17 @@
             <option value="75">75 mm</option>
           </select>
         </label>
+        <div id="top-beside" class="row2" hidden>
+          <label>Where
+            <select id="beside-side" class="mk-input">
+              <option value="right">To the right</option>
+              <option value="left">To the left</option>
+              <option value="above">Above</option>
+              <option value="below">Below</option>
+            </select>
+          </label>
+          <label>Gap <output id="o-beside-gap"></output><input id="beside-gap" type="range" min="0" max="80" step="1" value="20"></label>
+        </div>
         <div id="top-shift" class="row2" hidden>
           <label>Shift right <output id="o-top-dx"></output><input id="top-dx" type="range" min="-80" max="80" step="1" value="0"></label>
           <label>Shift up <output id="o-top-dy"></output><input id="top-dy" type="range" min="-80" max="80" step="1" value="0"></label>
@@ -131,8 +143,8 @@
       <div class="form">
         <fieldset class="choice">
           <legend>Screws</legend>
-          <label><input type="radio" name="screws" value="hidden" checked> Hidden under the device, solid plate</label>
-          <label><input type="radio" name="screws" value="inside"> Ears inside, under the device</label>
+          <label><input type="radio" name="screws" value="hidden" checked> Hidden under the device, on bars</label>
+          <label><input type="radio" name="screws" value="inside"> Round ears inside, under the device</label>
           <label><input type="radio" name="screws" value="outside"> Ears outside</label>
           <label><input type="radio" name="screws" value="plate"> Solid plate past the device</label>
         </fieldset>

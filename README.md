@@ -14,8 +14,8 @@ It runs entirely in your browser: nothing is uploaded.
   there, so a bracket can't block a cable, an antenna or the air flow. Vents on the face against the wall get a
   window in the plate.
 - **On the wall:** any face against the wall, any side pointing down.
-- **Screws (4 in every style):** hidden under the device on a solid plate; ears inside, under the device, on an
-  open frame; small round ears outside at the corners; or a solid plate that reaches past the device, with slotted
+- **Screws (4 in every style):** hidden under the device on an open frame with two solid bars joining the screw
+  holes; round mouse-ear pads inside, under the device, on an open frame; small round ears outside at the corners; or a solid plate that reaches past the device, with slotted
   holes for leveling. Ears and the plate go top and bottom by default, or left and right, or top only (2 screws).
   The plate stays solid under vents unless you choose to open it. Countersunk holes
   for #6, #8 or #10 flat heads (M3.5, M4, M5), or plain holes for pan heads.
@@ -31,8 +31,11 @@ It runs entirely in your browser: nothing is uploaded.
 - **Second level:** another device in front of the first (like a travel router in front of a switch), turned its own
   way, or a VESA 75/100 plate for a mini PC's own VESA bracket, with M4 nut pockets on the back. The second level
   prints as its own part. When it fits across the wall bracket, it presses on and thin clips beside the bracket's
-  walls snap over its edges: no posts and no screws, and the wall screws stay under the first device. Only a second
+  walls snap over its edges: no posts and no screws, and the wall screws stay under the first device. Clips never
+  stand at the top end, so the first device still slides in and out with the top part on. Only a second
   level wider than the first bracket both ways stands on four posts. It can be shifted left, right, up or down.
+- **Side by side on one plate:** two devices flat on the wall, to the left, right, above or below each other, each
+  in its own cradle on one printed back plate with 4 wall screws. A gap slider leaves room for plugs between them.
 - **VESA plate on the wall:** a plain wall plate with 75/100 holes, M4 nut pockets and countersunk wall screws.
 - **3MF export:** every part laid flat on a 270 mm bed (Snapmaker U1 size), wall side down, so it prints without
   supports. Parts that don't share one bed are saved as separate files.

@@ -223,6 +223,9 @@ topWall.addEventListener('change', () => {
 });
 topDown.addEventListener('change', () => { state.top.downFace = /** @type {Face} */ (topDown.value); schedule(); });
 for (const el of [$('vesa'), $('wall-vesa-pattern')]) el.addEventListener('change', schedule);
+$('beside-side').addEventListener('change', schedule);
+$('o-beside-gap').textContent = '20 mm';
+$('beside-gap').addEventListener('input', () => { $('o-beside-gap').textContent = /** @type {HTMLInputElement} */ ($('beside-gap')).value + ' mm'; schedule(); });
 for (const id of ['top-dx', 'top-dy']) {
   const inp = /** @type {HTMLInputElement} */ ($(id));
   const show = () => { $('o-' + id).textContent = `${inp.value} mm`; };
@@ -239,7 +242,8 @@ function faceLabelFor(d, f) {
 function fillTop() {
   const t = state.top;
   topKind.value = t.kind;
-  $('top-device').hidden = t.kind !== 'device';
+  $('top-device').hidden = t.kind !== 'device' && t.kind !== 'beside';
+  $('top-beside').hidden = t.kind !== 'beside';
   $('top-vesa').hidden = t.kind !== 'vesa';
   $('top-shift').hidden = t.kind === 'none';
   /** @type {HTMLInputElement} */ ($('top-size-w')).value = String(t.device.size.w);
@@ -329,7 +333,9 @@ function rebuild() {
     /** @type {any} */
     const top = state.vesaWall || t.kind === 'none' ? null
       : t.kind === 'vesa' ? { kind: 'vesa', patterns: patternsOf('vesa'), dx, dy }
-      : { kind: 'device', device: t.device, wallFace: t.wallFace, downFace: t.downFace, dx, dy };
+      : t.kind === 'beside'
+        ? { kind: 'beside', device: t.device, wallFace: t.wallFace, downFace: t.downFace, dx, dy, side: /** @type {any} */ ($('beside-side')).value, gap: parseFloat(/** @type {HTMLInputElement} */ ($('beside-gap')).value) }
+        : { kind: 'device', device: t.device, wallFace: t.wallFace, downFace: t.downFace, dx, dy };
     const asm = buildAssembly(wasm, base, top, o);
     state.last = { asm, o };
     viewer.update(asm, asm.placed);
@@ -383,7 +389,7 @@ function showResult(asm, o) {
 $('btn-export').addEventListener('click', async () => {
   if (!state.last) return;
   const { asm } = state.last;
-  const title = state.vesaWall ? 'VESA wall plate' : `${state.device.name.replace(/ \(edited\)$/, '')} bracket`;
+  const title = state.vesaWall ? 'VESA wall plate' : state.top.kind === 'beside' ? asm.parts[0].name : `${state.device.name.replace(/ \(edited\)$/, '')} bracket`;
   const slug = (/** @type {string} */ n) => n.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const all = asm.parts.map((/** @type {any} */ p) => ({ name: p.name, positions: p.positions, indices: p.indices }));
   const together = layoutOnBed(all, BED);

@@ -31,6 +31,18 @@ import { buildBracket, DEFAULTS, CLIP_GAP } from './bracket.js';
  */
 
 /**
+ * @typedef {object} TopBeside
+ * @property {'beside'} kind
+ * @property {Device} device
+ * @property {Face} wallFace
+ * @property {Face} downFace
+ * @property {'above'|'below'|'left'|'right'} side where the second device goes
+ * @property {number} gap mm between the two cradles
+ * @property {number} dx shift along the shared edge
+ * @property {number} dy
+ */
+
+/**
  * @typedef {object} AssemblyPart
  * @property {string} name
  * @property {Float32Array} positions in its own print frame (z = 0 on the bed)
@@ -57,13 +69,14 @@ const VESA_PLATE = 6;
 /**
  * @param {any} wasm
  * @param {{ device: Device | null, wallFace: Face, downFace: Face, patterns?: number[] }} base   device null = a VESA plate straight on the wall
- * @param {TopDevice | TopVesa | null} top
+ * @param {TopDevice | TopVesa | TopBeside | null} top
  * @param {Partial<BracketOptions>} [options]
  * @returns {Assembly}
  */
 export function buildAssembly(wasm, base, top, options = {}) {
   const o = { ...DEFAULTS, ...options };
   if (!base.device) return wallVesa(wasm, base.patterns ?? [75, 100], o);
+  if (top && top.kind === 'beside') return besideOnOnePlate(wasm, base, /** @type {TopBeside} */ (top), o);
   const P0 = place(base.device, { wallFace: base.wallFace, downFace: base.downFace, z0: o.plate });
   const first = buildBracket(wasm, P0, o);
   const name0 = `${base.device.name.replace(/ \(edited\)$/, '')} wall bracket`;
@@ -115,13 +128,14 @@ export function buildAssembly(wasm, base, top, options = {}) {
       }
       return out.map((a) => ({ side, a, w: clipW, plateTop }));
     };
+    // Nothing stands at the top end: with a wrap the first device slides in there, and a hook there would only
+    // act as a hard latch over it.
+    /** @type {('left'|'right'|'down'|'up')[]} */
+    const allowed = [];
+    if (inX) allowed.push('left', 'right');
+    if (inY) allowed.push('down');
     /** @param {boolean} overVents */
-    const pick = (overVents) => {
-      let c = inX ? [...placeOn('left', overVents), ...placeOn('right', overVents)] : [];
-      const sd = new Set(c.map((x) => x.side));
-      if (inY && !(sd.has('left') && sd.has('right'))) c = [...placeOn('down', overVents), ...placeOn('up', overVents)];
-      return c;
-    };
+    const pick = (overVents) => allowed.flatMap((sd) => placeOn(sd, overVents));
     const paired = (/** @type {{ side: string }[]} */ c) => {
       const sd = new Set(c.map((x) => x.side));
       return (sd.has('left') && sd.has('right')) || (sd.has('down') && sd.has('up'));
@@ -129,7 +143,7 @@ export function buildAssembly(wasm, base, top, options = {}) {
     let clips = pick(false);
     if (!paired(clips)) {
       clips = pick(true);
-      if (paired(clips)) notes.push('The clips stand over a little of the first device’s vents, since every other spot on those sides is ports.');
+      if (paired(clips)) notes.push('Some clips stand beside the first device’s side vents, since those sides have no free spot; each arm covers only a thin strip of them.');
     }
     const sides = new Set(clips.map((c) => c.side));
     const opposite = paired(clips);
@@ -157,7 +171,7 @@ export function buildAssembly(wasm, base, top, options = {}) {
         notes.push('The VESA plate takes M4 screws; drop an M4 nut into each pocket on the back before it goes on.');
       }
       notes.splice(0, first.notes.length, ...withClips.notes);
-      notes.push(`Print the top as its own part. It presses straight onto the wall bracket and the ${clips.length} clips snap over its edges, so it needs no screws. Put the first device in before the top goes on.`);
+      notes.push(`Print the top as its own part. It presses straight onto the wall bracket and the ${clips.length} clips snap over its edges, so it needs no screws.${o.hold === 'wrap' ? ' The top end stays clear, so the first device still slides in and out with the top part on.' : ''}`);
       const tz = boundsZ(topPart.positions);
       return {
         parts: [{ name: name0, positions: withClips.positions, indices: withClips.indices, lift: 0 }, topPart],
@@ -357,4 +371,137 @@ function wallVesa(wasm, patterns, o) {
     min: [rect[0], rect[1], 0],
     max: [rect[2], rect[3], VESA_PLATE],
   };
+}
+
+/**
+ * Two devices flat on the wall, side by side, in one printed piece: each in its own cradle,
+ * joined by one back plate that carries the wall screws.
+ * @param {any} wasm
+ * @param {{ device: Device, wallFace: Face, downFace: Face }} base
+ * @param {TopBeside} top
+ * @param {BracketOptions} o
+ * @returns {Assembly}
+ */
+function besideOnOnePlate(wasm, base, top, o) {
+  const { Manifold, Mesh, CrossSection } = wasm;
+  const trash = [];
+  const keep = (/** @type {any} */ m) => (trash.push(m), m);
+  const notes = [];
+  try {
+    const e = o.fit + o.wall;
+    const P0 = place(base.device, { wallFace: base.wallFace, downFace: base.downFace, z0: o.plate });
+    const probe = place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: o.plate });
+    const hb = [(probe.max[0] - probe.min[0]) / 2 + e, (probe.max[1] - probe.min[1]) / 2 + e];
+    const A = [P0.min[0] - e, P0.min[1] - e, P0.max[0] + e, P0.max[1] + e];
+    const cA = [(A[0] + A[2]) / 2, (A[1] + A[3]) / 2];
+    const g = top.gap;
+    let bx = cA[0] + top.dx, by = cA[1] + top.dy;
+    if (top.side === 'above') by = A[3] + g + hb[1];
+    else if (top.side === 'below') by = A[1] - g - hb[1];
+    else if (top.side === 'right') bx = A[2] + g + hb[0];
+    else bx = A[0] - g - hb[0];
+    const PB = place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: o.plate, x: bx, y: by });
+    const B = [PB.min[0] - e, PB.min[1] - e, PB.max[0] + e, PB.max[1] + e];
+
+    // A full wrap opens at the top; the lower device can't slide in if the other one sits right above it.
+    const lowerIsA = top.side === 'above', lowerIsB = top.side === 'below';
+    const holdA = lowerIsA && o.hold === 'wrap' ? 'snap' : o.hold;
+    const holdB = lowerIsB && o.hold === 'wrap' ? 'snap' : o.hold;
+    if (holdA !== o.hold || holdB !== o.hold) notes.push('The lower device snaps in, since the upper cradle sits where it would slide in from the top.');
+
+    const rA = buildBracket(wasm, P0, { ...o, hold: holdA, screws: 'none' });
+    const rB = buildBracket(wasm, PB, { ...o, hold: holdB, screws: 'none' });
+    notes.push(...rA.notes, ...rB.notes.map((n) => 'Second device: ' + n));
+
+    // ports facing the other device
+    const facing = { above: ['up', 'down'], below: ['down', 'up'], right: ['right', 'left'], left: ['left', 'right'] }[top.side];
+    if (P0.zones.some((z) => z.side === facing[0] && (z.kind === 'ports' || z.kind === 'power')) && g < 45) notes.push(`The first device has ports facing the second one; widen the gap to about 45 mm so plugs fit.`);
+    if (PB.zones.some((z) => z.side === facing[1] && (z.kind === 'ports' || z.kind === 'power')) && g < 45) notes.push(`The second device has ports facing the first one; widen the gap to about 45 mm so plugs fit.`);
+
+    // back plate: everything between and around the two cradles
+    const U = [Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[2], B[2]), Math.max(A[3], B[3])];
+    const vertical = top.side === 'above' || top.side === 'below';
+    let px0 = U[0], py0 = U[1], px1 = U[2], py1 = U[3];
+    if (o.screws === 'plate') {
+      if (o.earAxis === 'x') { px0 -= o.extend; px1 += o.extend; } else { py1 += o.extend; if (o.earAxis !== 'top') py0 -= o.extend; }
+    }
+    const rr = 5;
+    const plateCS = keep(keep(CrossSection.square([px1 - px0 - 2 * rr, py1 - py0 - 2 * rr])).offset(rr, 'Round', 2, 48));
+    const solids = [keep(keep(plateCS.extrude(o.plate)).translate([px0 + rr, py0 + rr, 0]))];
+    /** @type {number[][]} */
+    const holes = [];
+    const earLen = Math.max(12, o.headD / 2 + 8), earW = Math.max(16, o.headD + 7);
+    if (o.screws === 'outside') {
+      const sidesY = o.earAxis === 'top' ? [1] : [-1, 1];
+      if (o.earAxis === 'x') {
+        for (const sx of [-1, 1]) for (const y of [U[1] + earW / 2 + 2, U[3] - earW / 2 - 2]) {
+          const xe = sx < 0 ? U[0] : U[2];
+          solids.push(keep(Manifold.cylinder(o.plate, earW / 2, earW / 2, 48).translate([xe + sx * (earLen - earW / 2), y, 0])));
+          solids.push(keep(Manifold.cube([earLen, earW, o.plate]).translate([sx < 0 ? xe - earLen + earW / 2 : xe - earW / 2, y - earW / 2, 0])));
+          holes.push([xe + sx * (earLen - earW / 2), y]);
+        }
+      } else {
+        for (const sy of sidesY) for (const x of [U[0] + earW / 2 + 2, U[2] - earW / 2 - 2]) {
+          const ye = sy < 0 ? U[1] : U[3];
+          solids.push(keep(Manifold.cylinder(o.plate, earW / 2, earW / 2, 48).translate([x, ye + sy * (earLen - earW / 2), 0])));
+          solids.push(keep(Manifold.cube([earW, earLen, o.plate]).translate([x - earW / 2, sy < 0 ? ye - earLen + earW / 2 : ye - earW / 2, 0])));
+          holes.push([x, ye + sy * (earLen - earW / 2)]);
+        }
+      }
+    } else if (o.screws === 'plate') {
+      if (o.earAxis === 'x') {
+        for (const x of [(px0 + U[0]) / 2, (px1 + U[2]) / 2]) for (const f of [0.25, 0.75]) holes.push([x, U[1] + (U[3] - U[1]) * f, 0]);
+      } else {
+        for (const y of o.earAxis === 'top' ? [(py1 + U[3]) / 2] : [(py0 + U[1]) / 2, (py1 + U[3]) / 2]) for (const f of [0.22, 0.78]) holes.push([U[0] + (U[2] - U[0]) * f, y, 6]);
+      }
+    } else {
+      // hidden or ears inside: two screws under each device, at opposite corners
+      for (const [P, R] of [[P0, A], [PB, B]]) {
+        const ins = Math.max(o.headD / 2 + 4, 12) + e;
+        holes.push([R[0] + ins, R[1] + ins], [R[2] - ins, R[3] - ins]);
+        void P;
+      }
+      notes.push('With two devices on one plate, the back plate stays solid and carries two screws under each device.');
+    }
+    void vertical;
+
+    const fromMesh = (/** @type {{ positions: Float32Array, indices: Uint32Array }} */ r) => {
+      const me = new Mesh({ numProp: 3, vertProperties: r.positions, triVerts: r.indices });
+      me.merge();
+      return keep(new Manifold(me));
+    };
+    let part = keep(Manifold.union([...solids, fromMesh(rA), fromMesh(rB)]));
+    const cuts = [];
+    for (const [x, y, slot = 0] of holes) {
+      const at = slot > 0 ? [[x - slot / 2, y], [x + slot / 2, y]] : [[x, y]];
+      const shape = (/** @type {(cx: number, cy: number) => any} */ make) => (at.length === 1 ? make(at[0][0], at[0][1]) : keep(Manifold.hull(at.map(([cx, cy]) => make(cx, cy)))));
+      cuts.push(shape((cx, cy) => keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, 48).translate([cx, cy, -1]))));
+      if (o.headD > 0) {
+        const depth = (o.headD - o.screwD) / 2;
+        cuts.push(shape((cx, cy) => keep(Manifold.cylinder(depth + 0.01, o.screwD / 2, o.headD / 2, 48).translate([cx, cy, o.plate - depth]))));
+      }
+    }
+    if (cuts.length) part = keep(part.subtract(keep(Manifold.union(cuts))));
+    const mesh = part.getMesh();
+    const np = mesh.numProp;
+    const V = mesh.vertProperties.length / np;
+    const positions = new Float32Array(V * 3);
+    for (let v = 0; v < V; v++) for (let k = 0; k < 3; k++) positions[v * 3 + k] = mesh.vertProperties[v * np + k];
+    const bb = part.boundingBox();
+    const span = [bb.max[0] - bb.min[0], bb.max[1] - bb.min[1]];
+    if (Math.max(...span) > 270 && !(top.side === 'above' || top.side === 'below')) notes.push(`At ${Math.round(Math.max(...span))} mm long it won’t fit a 270 mm bed; putting the second device above or below may fit.`);
+    else if (Math.max(...span) > 270) notes.push(`At ${Math.round(Math.max(...span))} mm long it won’t fit a 270 mm bed; try a smaller gap or putting the second device to the side.`);
+    const name = `${base.device.name.replace(/ \(edited\)$/, '')} and ${top.device.name.replace(/ \(edited\)$/, '')} wall plate`;
+    return {
+      parts: [{ name, positions, indices: new Uint32Array(mesh.triVerts), lift: 0 }],
+      placed: [P0, PB],
+      base: { holes, info: rA.info },
+      posts: [],
+      notes,
+      min: [bb.min[0], bb.min[1], bb.min[2]],
+      max: [bb.max[0], bb.max[1], bb.max[2]],
+    };
+  } finally {
+    for (const t of trash) try { t.delete(); } catch { /* freed */ }
+  }
 }

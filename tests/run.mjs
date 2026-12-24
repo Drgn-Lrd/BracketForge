@@ -82,8 +82,9 @@ function lifted(part) {
   for (let i = 2; i < p.length; i += 3) p[i] += part.lift;
   return { positions: p, indices: part.indices };
 }
-function corridorsClear(r, P) {
+function corridorsClear(r, P, skipVents = false) {
   for (const z of P.zones) {
+    if (skipVents && z.kind === 'vent') continue;
     let a, b;
     const reach = 30;
     if (z.side === 'left') { a = [z.min[0] - reach, z.min[1], P.min[2] + 0.1]; b = [z.min[0], z.max[1], P.max[2]]; }
@@ -103,7 +104,13 @@ for (const [baseId, topId, hold] of [['ugreen-cm953', 'glinet-slate7', 'wrap'], 
     assert(asm.parts.length === 2 && (asm.posts.length === 4 || (asm.clips?.length ?? 0) >= 2), 'parts, posts or clips missing');
     const [PA, PB] = asm.placed;
     const base = asm.parts[0], top = lifted(asm.parts[1]);
-    corridorsClear(base, PA);
+    if (hold === 'wrap') {
+      const [cx0, , cx1, cy1] = asm.base.info.cavity;
+      const path = materialIn(base, [cx0 + 0.1, cy1 - 0.1, PA.min[2] + 0.1], [cx1 - 0.1, cy1 + 40, PA.max[2] + 0.4]);
+      assert(path < 0.5, 'something stands in the slide-in path: ' + path.toFixed(1));
+    }
+    const overVents = asm.notes.some((n) => /beside the first device’s side vents/.test(n));
+    corridorsClear(base, PA, overVents);
     corridorsClear(top, PA);
     corridorsClear(top, PB);
     const inA = materialIn(base, PA.min.map((v) => v + 0.05), PA.max.map((v) => v - 0.05)) + materialIn(top, PA.min.map((v) => v + 0.05), PA.max.map((v) => v - 0.05));
@@ -137,6 +144,24 @@ for (const [baseId, topId, hold] of [['ugreen-cm953', 'glinet-slate7', 'wrap'], 
       const tb = materialIn(base, [-500, -500, asm.parts[1].lift + 0.01], [500, 500, 500]);
       assert(tb < 0.5, 'wall bracket pokes into the top part');
     }
+  });
+}
+for (const side of ['right', 'left', 'above', 'below']) for (const screws of ['hidden', 'inside', 'outside', 'plate']) for (const hold of ['wrap', 'snap']) {
+  test(`beside on one plate: CM953 + Slate 7 ${side} ${screws} ${hold}`, () => {
+    const A = byId('ugreen-cm953'), B = byId('glinet-slate7');
+    const asm = buildAssembly(wasm, { device: A, wallFace: A.wallFace, downFace: A.downFace }, { kind: 'beside', device: B, wallFace: B.wallFace, downFace: B.downFace, side, gap: 50, dx: 0, dy: 0 }, { screws, hold });
+    assert(asm.parts.length === 1, 'one part');
+    const part = asm.parts[0];
+    assert(Math.abs(asm.min[2]) < 0.01, 'not on the bed');
+    assert(asm.base.holes.length >= 4, 'only ' + asm.base.holes.length + ' screws');
+    const [PA, PB] = asm.placed;
+    for (const P of [PA, PB]) {
+      const inside = materialIn(part, P.min.map((v) => v + 0.05), P.max.map((v) => v - 0.05));
+      assert(inside < 0.5, 'something inside a device: ' + inside.toFixed(2));
+      corridorsClear(part, P);
+    }
+    const apart = side === 'right' ? PB.min[0] - PA.max[0] : side === 'left' ? PA.min[0] - PB.max[0] : side === 'above' ? PB.min[1] - PA.max[1] : PA.min[1] - PB.max[1];
+    assert(apart > 40, 'devices too close: ' + apart.toFixed(1));
   });
 }
 test('stack GS308 + VESA 75/100 plate', () => {

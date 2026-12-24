@@ -13,8 +13,8 @@
 
 /**
  * @typedef {object} BracketOptions
- * @property {'hidden'|'inside'|'outside'|'plate'|'none'} screws where the screws go: solid plate under the device,
- *   ears inside under the device on an open frame, ears outside, or a solid plate past the device
+ * @property {'hidden'|'inside'|'outside'|'plate'|'none'} screws where the screws go: open frame with two bars under the device,
+ *   round ears inside under the device on an open frame, ears outside, or a solid plate past the device
  * @property {'wrap'|'snap'} hold full wrap (slide in from the top) or snap in
  * @property {'auto'|'top'|'x'|'y'} earAxis where ears or the extended plate go: top (default), top and bottom (y), or left and right (x)
  * @property {number} fit gap around the device, each side
@@ -197,17 +197,24 @@ export function buildBracket(wasm, placed, options = {}) {
         holes.push([x, y]);
       }
     }
+    // hidden: an open frame with two solid bars inside it, each carrying two screws, under the device
+    /** @type {number[][]} [x0, y0, x1, y1] of each bar */
+    const bars = [];
     if (o.screws === 'hidden') {
-      const inset = Math.max(o.headD / 2 + 4, 9);
-      const ix0 = cx0 + inset, ix1 = cx1 - inset, iy0 = cy0 + inset, iy1 = cy1 - inset;
-      /** @type {number[][]} */
-      let cand = [];
-      if (ix1 - ix0 > 30 && iy1 - iy0 > 30) cand = [[ix0, iy0], [ix1, iy1], [ix1, iy0], [ix0, iy1]];
-      else if (ix1 - ix0 >= iy1 - iy0) cand = [[ix0, (cy0 + cy1) / 2], [ix1, (cy0 + cy1) / 2]];
-      else cand = [[(cx0 + cx1) / 2, iy0], [(cx0 + cx1) / 2, iy1]];
-      cand = cand.filter(([x, y]) => !inWindow(x, y, o.headD / 2 + 2));
-      holes.push(...cand.slice(0, 4));
-      if (cand.length === 0) notes.push('The vent window leaves no room for screws under the device, so pick ears or the extended plate.');
+      const barW = o.headD + 8;
+      const inset = Math.max(barW / 2 + 1, 9);
+      const alongX = lenX >= lenY;
+      if (alongX) {
+        for (const y of [cy0 + inset, cy1 - inset]) {
+          bars.push([cx0, y - barW / 2, cx1, y + barW / 2]);
+          for (const x of [cx0 + Math.max(inset, 12), cx1 - Math.max(inset, 12)]) holes.push([x, y]);
+        }
+      } else {
+        for (const x of [cx0 + inset, cx1 - inset]) {
+          bars.push([x - barW / 2, cy0, x + barW / 2, cy1]);
+          for (const y of [cy0 + Math.max(inset, 12), cy1 - Math.max(inset, 12)]) holes.push([x, y]);
+        }
+      }
     }
 
     // ---- walls and lips
@@ -348,7 +355,7 @@ export function buildBracket(wasm, placed, options = {}) {
     }
     for (const [x0, y0, x1, y1] of o.windows ?? []) cut.push(box([x0, y0, -1], [x1, y1, o.plate + 1]));
     const ledge = 4;
-    if (o.screws === 'inside' && cx1 - cx0 > 2 * ledge + 10 && cy1 - cy0 > 2 * ledge + 10) {
+    if ((o.screws === 'inside' || o.screws === 'hidden') && cx1 - cx0 > 2 * ledge + 10 && cy1 - cy0 > 2 * ledge + 10) {
       cut.push(box([cx0 + ledge, cy0 + ledge, -1], [cx1 - ledge, cy1 - ledge, o.plate + 1]));
     }
 
@@ -369,17 +376,18 @@ export function buildBracket(wasm, placed, options = {}) {
     part = kept.length === 1 ? kept[0] : keep(Manifold.union(kept));
 
     // ---- ears inside: round tabs reaching in from the corners of the open frame
-    if (insideTabs.length) {
-      const tabs = insideTabs.map(([x, y]) => {
+    if (insideTabs.length || bars.length) {
+      const barSolids = bars.map(([x0, y0, x1, y1]) => box([x0, y0, 0], [x1, y1, o.plate]));
+      const tabs = [...barSolids, ...insideTabs.map(([x, y]) => {
         const sx = x < (cx0 + cx1) / 2 ? -1 : 1, sy = y < (cy0 + cy1) / 2 ? -1 : 1;
         // a round pad joined to the corner by a square, so it reads as an ear growing out of the frame
         const disc = keep(Manifold.cylinder(o.plate, tabR, tabR, SEG).translate([x, y, 0]));
         const corner = box([Math.min(x, x + sx * (tabR + 1)), Math.min(y, y + sy * (tabR + 1)), 0], [Math.max(x, x + sx * (tabR + 1)), Math.max(y, y + sy * (tabR + 1)), o.plate]);
         return keep(disc.add(corner));
-      });
+      })];
       let t = keep(Manifold.union(tabs));
       const hc = [];
-      for (const [x, y] of insideTabs) {
+      for (const [x, y] of o.screws === 'hidden' ? holes : insideTabs) {
         hc.push(keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, SEG).translate([x, y, -1])));
         if (o.headD > 0) {
           const depth = (o.headD - o.screwD) / 2;
