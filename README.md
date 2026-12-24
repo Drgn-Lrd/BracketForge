@@ -27,13 +27,16 @@ It runs entirely in your browser: nothing is uploaded.
   follow them. The CM953's back is measured off UGREEN's photos and the M1 Pro's front off Minisforum's; the rest
   use the makers' port lists, with spots estimated.
 - **Preview:** the bracket on the wall with a model of the device, arrows for which way the cables go,
-  the antennas shown raised, and a view of the bracket as it lies on the bed.
+  the antennas shown raised, and a view of the bracket as it lies on the bed. Colors are picked to stay apart for
+  color-blind eyes (neon green bracket, light blue vents and air flow, magenta cables, white antennas), and each
+  entry in the legend shows or hides that kind.
 - **Second level:** another device in front of the first (like a travel router in front of a switch), turned its own
   way, or a VESA 75/100 plate for a mini PC's own VESA bracket, with M4 nut pockets on the back. The second level
   prints as its own part. When it fits across the wall bracket, it presses on and thin clips beside the bracket's
-  walls snap over its edges: no posts and no screws, and the wall screws stay under the first device. Clips never
-  stand at the top end, so the first device still slides in and out with the top part on. Only a second
-  level wider than the first bracket both ways stands on four posts. It can be shifted left, right, up or down.
+  walls snap over its edges: no posts and no screws, and the four wall screws carry everything. Clips never
+  stand at the top end, so the first device still slides in and out with the top part on. When the second level
+  reaches past the wall bracket, it still rests on it, and the clips come up through slots in its plate into
+  shallow pockets below its device. It can be shifted left, right, up or down.
 - **Side by side on one plate:** two devices flat on the wall, to the left, right, above or below each other, each
   in its own cradle on one printed back plate with 4 wall screws. A gap slider leaves room for plugs between them.
 - **VESA plate on the wall:** a plain wall plate with 75/100 holes, M4 nut pockets and countersunk wall screws.

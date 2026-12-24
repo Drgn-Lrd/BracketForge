@@ -53,7 +53,11 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .seg[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .legend { position: absolute; left: .6rem; bottom: .6rem; display: flex; gap: .9rem; flex-wrap: wrap; padding: .35rem .7rem; font-size: .82rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .sw { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -1px; }
-.sw.bracket { background: var(--accent); } .sw.cable { background: var(--ok); } .sw.wave { background: var(--wip); } .sw.air { background: var(--steel); }
+.sw.bracket { background: #39ff14; } .sw.cable { background: #ff3ec8; } .sw.wave { background: #ffffff; border: 1px solid var(--border); }
+.sw.air { background: #7fd4ff; } .sw.device { background: #6b6b68; border: 1px solid var(--steel); }
+.legend .lg { font: inherit; color: var(--text); background: none; border: 0; padding: .1rem .2rem; border-radius: 5px; cursor: pointer; }
+.legend .lg[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.legend .lg:focus-visible { outline: 2px solid var(--accent); }
 .busy { position: absolute; inset: 0; display: grid; place-items: center; background: var(--overlay); }
 .busy-card { padding: 1rem 1.2rem; }
 .busy-card p { margin: 0; }

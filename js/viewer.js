@@ -40,7 +40,7 @@ export class Viewer {
     this.devices = new THREE.Group();
     this.arrows = new THREE.Group();
     this.root.add(this.devices, this.arrows);
-    this.show = { device: true, arrows: true, print: false };
+    this.show = { bracket: true, device: true, cables: true, air: true, waves: true, print: false };
     this.framed = false;
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
@@ -64,16 +64,17 @@ export class Viewer {
     this.scene.background = cssColor('--viewport');
     this.colors = {
       wall: cssColor('--raised'),
-      bracket: cssColor('--accent'),
+      // fixed colors that stay apart for color-blind eyes, in both themes
+      bracket: new THREE.Color(0x39ff14),
       device: cssColor('--model').multiplyScalar(0.55),
       deviceEdge: cssColor('--steel'),
       port: new THREE.Color(0x1a1a19),
-      screen: cssColor('--ok'),
-      vent: cssColor('--wip'),
+      screen: new THREE.Color(0xf2f2ee),
+      vent: new THREE.Color(0x7fd4ff),
       antenna: new THREE.Color(0x2a2a28),
-      cable: cssColor('--ok'),
-      air: cssColor('--steel'),
-      wave: cssColor('--wip'),
+      cable: new THREE.Color(0xff3ec8),
+      air: new THREE.Color(0x7fd4ff),
+      wave: new THREE.Color(0xffffff),
     };
     if (this.wall) /** @type {any} */ (this.wall.material).color = this.colors.wall;
     if (this.lastBracket && this.lastPlaced) this.update(this.lastBracket, this.lastPlaced);
@@ -92,7 +93,7 @@ export class Viewer {
     }
     this.bracket = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color: this.colors.bracket, roughness: 0.55, metalness: 0.05 });
-    const mat2 = new THREE.MeshStandardMaterial({ color: this.colors.bracket.clone().offsetHSL(0, -0.15, 0.08), roughness: 0.55, metalness: 0.05 });
+    const mat2 = new THREE.MeshStandardMaterial({ color: this.colors.bracket.clone().offsetHSL(0, -0.25, 0.12), roughness: 0.55, metalness: 0.05 });
     bracket.parts.forEach((part, i) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
@@ -138,7 +139,9 @@ export class Viewer {
   applyVisibility() {
     const print = this.show.print;
     this.devices.visible = this.show.device && !print;
-    this.arrows.visible = this.show.arrows && !print;
+    this.arrows.visible = !print;
+    for (const a of this.arrows.children) a.visible = this.show[/** @type {'cables'|'air'|'waves'} */ (a.userData.kind)] !== false;
+    if (this.bracket) this.bracket.visible = this.show.bracket || print;
     if (this.wall) this.wall.visible = !print;
     // print view: each part as it lies on the bed (wall side down), side by side, seen from above
     this.root.rotation.set(print ? -Math.PI / 2 : 0, 0, 0);
@@ -328,6 +331,12 @@ export class Viewer {
     }
   }
 
+  /** @param {'cables'|'air'|'waves'} kind @param {THREE.Object3D} obj */
+  addTagged(kind, obj) {
+    obj.userData.kind = kind;
+    this.arrows.add(obj);
+  }
+
   /** @param {Placed} p */
   addArrows(p) {
     const s = p.device.size;
@@ -342,14 +351,14 @@ export class Viewer {
       const local = new THREE.Vector3(...[0, 1, 2].map((k) => fr.o[k] + fr.u[k] * uc + fr.v[k] * vc));
       const start = local.applyMatrix4(m);
       if (ft.kind === 'ports' || ft.kind === 'power') {
-        this.arrows.add(new THREE.ArrowHelper(n, start, 55, this.colors.cable.getHex(), 12, 8));
+        this.addTagged('cables', new THREE.ArrowHelper(n, start, 55, this.colors.cable.getHex(), 12, 8));
         // cables then fall with gravity unless they already point down
         if (n.y > -0.5) {
           const end = start.clone().add(n.clone().multiplyScalar(55));
-          this.arrows.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), end, 40, this.colors.cable.getHex(), 10, 7));
+          this.addTagged('cables', new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), end, 40, this.colors.cable.getHex(), 10, 7));
         }
       } else if (ft.kind === 'vent') {
-        this.arrows.add(new THREE.ArrowHelper(n, start, 30, this.colors.air.getHex(), 8, 6));
+        this.addTagged('air', new THREE.ArrowHelper(n, start, 30, this.colors.air.getHex(), 8, 6));
       } else if (ft.kind === 'antenna') {
         // raised: the antenna swings up to point away from the device's bottom
         const up = new THREE.Vector3(0, 0, 1).applyMatrix3(rot).normalize();
@@ -361,7 +370,7 @@ export class Viewer {
         );
         ghost.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
         ghost.position.copy(hinge.clone().add(up.clone().multiplyScalar(len / 2)));
-        this.arrows.add(ghost);
+        this.addTagged('waves', ghost);
       }
     }
   }

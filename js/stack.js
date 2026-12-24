@@ -1,9 +1,10 @@
 /**
  * The whole mount: the wall bracket, and optionally a second level in front of it,
  * either another device's cradle or a VESA plate. The second level prints as its own
- * part (printing it in place would leave a wide bridge in mid-air) and screws onto
- * four posts that rise from the wall bracket, outside the first device and clear of
- * its ports, antennas and vents.
+ * part (printing it in place would leave a wide bridge in mid-air), rests on the wall
+ * bracket, and is held by thin clips that rise beside the bracket's walls, clear of the
+ * first device's ports and antennas and never at its slide-in end. No posts, no screws:
+ * the four wall screws carry everything.
  */
 import { place } from './layout.js';
 import { buildBracket, DEFAULTS, CLIP_GAP } from './bracket.js';
@@ -55,15 +56,13 @@ import { buildBracket, DEFAULTS, CLIP_GAP } from './bracket.js';
  * @property {AssemblyPart[]} parts
  * @property {Placed[]} placed devices in wall coordinates, for the preview
  * @property {any} base the wall bracket's build result
- * @property {number[][]} posts [x, y] of each post (bigger second levels only)
+ * @property {number[][]} posts always empty; kept for older callers
  * @property {any[]} [clips] snap clips holding the second level, when it fits across the first bracket
  * @property {string[]} notes
  * @property {number[]} min bounds of everything on the wall
  * @property {number[]} max
  */
 
-const POST = 9;
-const GAP = 1;
 const VESA_PLATE = 6;
 
 /**
@@ -86,7 +85,6 @@ export function buildAssembly(wasm, base, top, options = {}) {
 
   const notes = [...first.notes];
   const [ox0, oy0, ox1, oy1] = first.info.outer;
-  const zb = first.info.lipTop + GAP; // underside of the second level
   const tpTop = top.kind === 'vesa' ? VESA_PLATE : o.plate;
   const cxA = (ox0 + ox1) / 2, cyA = (oy0 + oy1) / 2;
 
@@ -104,184 +102,163 @@ export function buildAssembly(wasm, base, top, options = {}) {
     T = [cxA + top.dx - side / 2, cyA + top.dy - side / 2, cxA + top.dx + side / 2, cyA + top.dy + side / 2];
   }
 
-  // When the second level fits across the first bracket in one direction, it snaps onto
-  // thin clips that rise beside the bracket's walls: no posts, no screws, and the wall
-  // screws stay under the first device.
-  const inX = T[0] >= ox0 - 0.01 && T[2] <= ox1 + 0.01;
-  const inY = T[1] >= oy0 - 0.01 && T[3] <= oy1 + 0.01;
-  if (inX || inY) {
-    const zr = first.max[2] + 0.2; // the top part rests on the walls
-    const plateTop = zr + tpTop;
-    const clipW = 12;
-    const m2 = o.margin + clipW / 2 + 1;
-    /** @param {'left'|'right'|'down'|'up'} side @param {number} a @param {boolean} [overVents] */
-    const clear = (side, a, overVents = false) =>
-      !P0.zones.some((z) => z.side === side && !(overVents && z.kind === 'vent') && (side === 'left' || side === 'right' ? a > z.min[1] - m2 && a < z.max[1] + m2 : a > z.min[0] - m2 && a < z.max[0] + m2));
-    /** @param {'left'|'right'|'down'|'up'} side @param {boolean} [overVents] */
-    const placeOn = (side, overVents = false) => {
-      const vert = side === 'left' || side === 'right';
-      const lo = (vert ? oy0 : ox0) + clipW / 2 + 3, hi = (vert ? oy1 : ox1) - clipW / 2 - 3;
-      const out = [];
-      for (const [want, dir] of [[lo + (hi - lo) * 0.12, 1], [hi - (hi - lo) * 0.12, -1]]) {
-        const a = slide(want, lo, hi, (v) => clear(side, v, overVents), dir);
-        if (a !== null && !out.some((b) => Math.abs(b - a) < clipW + 4)) out.push(a);
-      }
-      return out.map((a) => ({ side, a, w: clipW, plateTop }));
-    };
-    // Nothing stands at the top end: with a wrap the first device slides in there, and a hook there would only
-    // act as a hard latch over it.
-    /** @type {('left'|'right'|'down'|'up')[]} */
-    const allowed = [];
-    if (inX) allowed.push('left', 'right');
-    if (inY) allowed.push('down');
-    /** @param {boolean} overVents */
-    const pick = (overVents) => allowed.flatMap((sd) => placeOn(sd, overVents));
-    const paired = (/** @type {{ side: string }[]} */ c) => {
-      const sd = new Set(c.map((x) => x.side));
-      return (sd.has('left') && sd.has('right')) || (sd.has('down') && sd.has('up'));
-    };
-    let clips = pick(false);
-    if (!paired(clips)) {
-      clips = pick(true);
-      if (paired(clips)) notes.push('Some clips stand beside the first device’s side vents, since those sides have no free spot; each arm covers only a thin strip of them.');
-    }
-    const sides = new Set(clips.map((c) => c.side));
-    const opposite = paired(clips);
-    if (opposite) {
-      const withClips = buildBracket(wasm, P0, { ...o, clips });
-      const g = CLIP_GAP - 0.2;
-      const xs = sides.has('left') ? [ox0 - g, ox1 + g] : [Math.min(T[0], ox0), Math.max(T[2], ox1)];
-      const ys = sides.has('down') ? [oy0 - g, oy1 + g] : [Math.min(T[1], oy0), Math.max(T[3], oy1)];
-      const plateRect = [xs[0], ys[0], xs[1], ys[1]];
-      const windows = P0.zones
-        .filter((z) => z.side === 'out')
-        .map((z) => [z.min[0] - o.margin, z.min[1] - o.margin, z.max[0] + o.margin, z.max[1] + o.margin]);
-      const placed = [P0];
-      /** @type {AssemblyPart} */
-      let topPart;
-      if (top.kind === 'device' && PB) {
-        const PBl = place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: tpTop, x: cxA + top.dx, y: cyA + top.dy });
-        const r = buildBracket(wasm, PBl, { ...o, screws: 'none', plateRect, windows });
-        topPart = { name: `${top.device.name.replace(/ \(edited\)$/, '')} top cradle`, positions: r.positions, indices: r.indices, lift: zr };
-        placed.push(place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: zr + tpTop, x: cxA + top.dx, y: cyA + top.dy }));
-        notes.push(...r.notes.map((n) => 'Top: ' + n));
-      } else {
-        const vt = /** @type {TopVesa} */ (top);
-        topPart = { ...vesaPlate(wasm, plateRect, vt.patterns, [cxA + vt.dx, cyA + vt.dy], [], windows), name: `VESA ${vt.patterns.join(' and ')} plate`, lift: zr };
-        notes.push('The VESA plate takes M4 screws; drop an M4 nut into each pocket on the back before it goes on.');
-      }
-      notes.splice(0, first.notes.length, ...withClips.notes);
-      notes.push(`Print the top as its own part. It presses straight onto the wall bracket and the ${clips.length} clips snap over its edges, so it needs no screws.${o.hold === 'wrap' ? ' The top end stays clear, so the first device still slides in and out with the top part on.' : ''}`);
-      const tz = boundsZ(topPart.positions);
-      return {
-        parts: [{ name: name0, positions: withClips.positions, indices: withClips.indices, lift: 0 }, topPart],
-        placed,
-        base: withClips,
-        posts: [],
-        clips,
-        notes,
-        min: [Math.min(withClips.min[0], plateRect[0]), Math.min(withClips.min[1], plateRect[1]), 0],
-        max: [Math.max(withClips.max[0], plateRect[2]), Math.max(withClips.max[1], plateRect[3]), zr + tz],
-      };
-    }
-  }
-
-  // posts: just outside the first bracket's walls, clear of its openings and screws
-  const m = o.margin + POST / 2 + 1;
-  const holeClear = o.headD / 2 + POST / 2 + 1.5;
-  /** @param {number} x @param {number} y */
-  const blockedAt = (x, y) => {
-    for (const z of P0.zones) {
-      if ((z.side === 'left' && x < ox0 + 1) || (z.side === 'right' && x > ox1 - 1)) {
-        if (y > z.min[1] - m && y < z.max[1] + m) return true;
-      }
-      if ((z.side === 'down' && y < oy0 + 1) || (z.side === 'up' && y > oy1 - 1)) {
-        if (x > z.min[0] - m && x < z.max[0] + m) return true;
-      }
-    }
-    return first.holes.some(([hx, hy]) => Math.hypot(hx - x, hy - y) < holeClear);
-  };
-  /** @param {'x'|'y'} axis @returns {number[][] | null} */
-  const tryAxis = (axis) => {
+  // The second level rests on the wall bracket and thin clips rising beside the bracket's walls hold it: no posts,
+  // no screws, and the four wall screws carry everything. Where the second level reaches past the bracket, those
+  // clips come up through slots in its plate and hook into shallow pockets below where its device lies.
+  // overhangs: the top part reaches past the wall bracket on that side, so a clip there goes through a slot
+  const over = { left: T[0] < ox0 - 0.01, right: T[2] > ox1 + 0.01, down: T[1] < oy0 - 0.01, up: T[3] > oy1 + 0.01 };
+  const RECESS = 3.2;
+  const zr = first.max[2] + 0.2; // the top part rests on the walls
+  const plateTop = 0; // set once the clips are chosen
+  /**
+   * @param {'left'|'right'|'down'|'up'} side
+   * @param {boolean} [overVents] vents don't count as busy
+   * @param {boolean} [corner] narrow clips pushed right to the corners, for edges that are busy almost end to end
+   */
+  const placeOn = (side, overVents = false, corner = false) => {
+    const w = corner ? 8 : 12, marg = corner ? 1.5 : o.margin + 1, end = corner ? 0.5 : 3;
+    const vert = side === 'left' || side === 'right';
+    const ok = (/** @type {number} */ a) => !P0.zones.some((z) => z.side === side && !(overVents && z.kind === 'vent') &&
+      (vert ? a + w / 2 + marg > z.min[1] && a - w / 2 - marg < z.max[1] : a + w / 2 + marg > z.min[0] && a - w / 2 - marg < z.max[0]));
+    const lo = (vert ? oy0 : ox0) + w / 2 + end, hi = (vert ? oy1 : ox1) - w / 2 - end;
     const out = [];
-    if (axis === 'x') {
-      const s0 = Math.min(T[1], oy0) + POST / 2, s1 = Math.max(T[3], oy1) - POST / 2;
-      for (const x of [ox0 - POST / 2, ox1 + POST / 2]) {
-        for (const want of [s0, s1]) {
-          const y = slide(want, s0, s1, (v) => !blockedAt(x, v), want === s0 ? 1 : -1);
-          if (y === null) return null;
-          out.push([x, y]);
-        }
-      }
-    } else {
-      const s0 = Math.min(T[0], ox0) + POST / 2, s1 = Math.max(T[2], ox1) - POST / 2;
-      for (const y of [oy0 - POST / 2, oy1 + POST / 2]) {
-        for (const want of [s0, s1]) {
-          const x = slide(want, s0, s1, (v) => !blockedAt(v, y), want === s0 ? 1 : -1);
-          if (x === null) return null;
-          out.push([x, y]);
-        }
-      }
+    const starts = corner ? [[lo, 1], [hi, -1]] : [[lo + (hi - lo) * 0.12, 1], [hi - (hi - lo) * 0.12, -1]];
+    for (const [want, dir] of starts) {
+      const a = slide(want, lo, hi, ok, dir);
+      if (a !== null && !out.some((b) => Math.abs(b - a) < w + 4)) out.push(a);
     }
-    // the two posts on a side must be far enough apart to hold the plate square
-    const spread = axis === 'x' ? Math.abs(out[1][1] - out[0][1]) : Math.abs(out[1][0] - out[0][0]);
-    return spread >= 25 ? out : null;
+    return out.map((a) => ({ side, a, w, plateTop }));
   };
-  const sideLenX = oy1 - oy0, sideLenY = ox1 - ox0;
-  const openX = P0.zones.filter((z) => z.side === 'left' || z.side === 'right').reduce((s, z) => s + z.max[1] - z.min[1], 0) / sideLenX;
-  const openY = P0.zones.filter((z) => z.side === 'down' || z.side === 'up').reduce((s, z) => s + z.max[0] - z.min[0], 0) / sideLenY;
-  const order = /** @type {('x'|'y')[]} */ (openX <= openY ? ['x', 'y'] : ['y', 'x']);
-  let posts = tryAxis(order[0]) ?? tryAxis(order[1]);
-  if (!posts) {
-    notes.push('Every side of the first device is busy with ports or antennas, so the posts sit at the corners and may be close to a cable.');
-    posts = [[ox0 - POST / 2, oy0 - POST / 2], [ox1 + POST / 2, oy0 - POST / 2], [ox0 - POST / 2, oy1 + POST / 2], [ox1 + POST / 2, oy1 + POST / 2]];
+  // Nothing stands at the top end: with a wrap the first device slides in there, and a hook there would only
+  // act as a hard latch over it.
+  /** @type {('left'|'right'|'down'|'up')[]} */
+  const allowed = [];
+  allowed.push('left', 'right', 'down');
+  /** @param {boolean} overVents */
+  const pick = (overVents, corner = false) => allowed.flatMap((sd) => placeOn(sd, overVents, corner));
+  const paired = (/** @type {{ side: string }[]} */ c) => {
+    const sd = new Set(c.map((x) => x.side));
+    return (sd.has('left') && sd.has('right')) || (sd.has('down') && sd.has('up'));
+  };
+  let clips = pick(false);
+  if (!paired(clips)) {
+    const more = pick(true);
+    if (paired(more) || more.length > clips.length) {
+      clips = more;
+      notes.push('Some clips stand beside the first device’s side vents, since those sides have no free spot; each arm covers only a thin strip of them.');
+    }
   }
-
-  // the wall bracket again, now with posts
-  const withPosts = buildBracket(wasm, P0, { ...o, posts: posts.map(([x, y]) => ({ x, y, size: POST, top: zb })) });
-  notes.splice(0, first.notes.length, ...withPosts.notes);
-
-  // second level's plate covers its own footprint and reaches the posts
-  const pad = POST / 2 + 2.5;
-  const plateRect = [
-    Math.min(T[0], ...posts.map((p) => p[0] - pad)),
-    Math.min(T[1], ...posts.map((p) => p[1] - pad)),
-    Math.max(T[2], ...posts.map((p) => p[0] + pad)),
-    Math.max(T[3], ...posts.map((p) => p[1] + pad)),
-  ];
-  // keep the first device's screen or LEDs visible through the second level
+  if (!paired(clips)) {
+    const narrow = pick(true, true);
+    if (paired(narrow)) {
+      clips = narrow;
+      notes.push('The first device’s edges are busy almost end to end, so narrow clips sit right at the corners of the wall bracket.');
+    }
+  }
+  // With snap-in holding the first device presses in from the front, so the top end is free for clips as a last resort.
+  if (!paired(clips) && o.hold === 'snap') {
+    const up = [...pick(true, true), ...placeOn('up', true, true)];
+    if (paired(up)) clips = up;
+  }
+  if (!clips.length) notes.push(o.hold === 'wrap'
+    ? 'Every free edge of the first device is ports or antennas, and the top end has to stay open for it to slide in, so there’s nowhere for clips. Choose snap in, shift the top part, or turn a device.'
+    : 'Every edge of the first device is ports or antennas, so there’s nowhere for clips. Shift the top part or turn a device.');
+  else if (!paired(clips)) notes.push('Only one side of the first device has room for clips, so the top part is held on that side alone. Shift it, or turn a device, to free another side.');
+  const slotted = clips.some((c) => over[c.side]);
+  const tpTopC = slotted && top.kind !== 'vesa' ? o.plate + 3 : tpTop;
+  for (const c of clips) c.plateTop = zr + tpTopC - (over[c.side] ? RECESS : 0);
+  const sides = new Set(clips.filter((c) => !over[c.side]).map((c) => c.side));
+  const withClips = buildBracket(wasm, P0, { ...o, clips });
+  const g = CLIP_GAP - 0.2;
+  /** @type {number[]} */
+  let plateRect;
+  {
+    const xs = [sides.has('left') ? ox0 - g : Math.min(T[0], ox0 - (over.left || clips.some((c) => c.side === 'left') ? 5 : 0)),
+      sides.has('right') ? ox1 + g : Math.max(T[2], ox1 + (over.right || clips.some((c) => c.side === 'right') ? 5 : 0))];
+    const ys = [sides.has('down') ? oy0 - g : Math.min(T[1], oy0 - (over.down || clips.some((c) => c.side === 'down') ? 5 : 0)),
+      sides.has('up') ? oy1 + g : Math.max(T[3], oy1)];
+    plateRect = [xs[0], ys[0], xs[1], ys[1]];
+  }
   const windows = P0.zones
     .filter((z) => z.side === 'out')
     .map((z) => [z.min[0] - o.margin, z.min[1] - o.margin, z.max[0] + o.margin, z.max[1] + o.margin]);
-
+  const placed = [P0];
   /** @type {AssemblyPart} */
   let topPart;
-  const placed = [P0];
   if (top.kind === 'device' && PB) {
-    const r = buildBracket(wasm, PB, { ...o, screws: 'none', plateRect, topHoles: posts, windows });
-    topPart = { name: `${top.device.name.replace(/ \(edited\)$/, '')} top cradle`, positions: r.positions, indices: r.indices, lift: zb };
+    const PBl = place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: tpTopC, x: cxA + top.dx, y: cyA + top.dy });
+    const r = buildBracket(wasm, PBl, { ...o, plate: tpTopC, screws: 'none', plateRect, windows });
+    topPart = { name: `${top.device.name.replace(/ \(edited\)$/, '')} top cradle`, positions: r.positions, indices: r.indices, lift: zr };
+    placed.push(place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: zr + tpTopC, x: cxA + top.dx, y: cyA + top.dy }));
     notes.push(...r.notes.map((n) => 'Top: ' + n));
-    placed.push(place(top.device, { wallFace: top.wallFace, downFace: top.downFace, z0: zb + tpTop, x: cxA + top.dx, y: cyA + top.dy }));
   } else {
     const vt = /** @type {TopVesa} */ (top);
-    topPart = { ...vesaPlate(wasm, plateRect, vt.patterns, [cxA + vt.dx, cyA + vt.dy], posts.map(([x, y]) => ({ x, y, d: 3.4, head: 6.6 })), windows), name: `VESA ${vt.patterns.join(' and ')} plate`, lift: zb };
-    notes.push(`The VESA plate takes M4 screws; drop an M4 nut into each pocket on the back before you screw it to the posts.`);
+    topPart = { ...vesaPlate(wasm, plateRect, vt.patterns, [cxA + vt.dx, cyA + vt.dy], [], windows), name: `VESA ${vt.patterns.join(' and ')} plate`, lift: zr };
+    notes.push('The VESA plate takes M4 screws; drop an M4 nut into each pocket on the back before it goes on.');
   }
-  notes.push('The second level is wider than the first bracket both ways, so it stands on posts. Shift it or pick a smaller device to use clips instead.');
-  notes.push(`Print the top as its own part. It fastens to the ${posts.length} posts with M3 × 12 mm or #4 × 1/2 in self-tapping screws.`);
-  if (P0.faceOn.out === 'top' && P0.zones.some((z) => z.kind === 'antenna')) notes.push('The first device’s antennas swing out from the wall when raised, and the top part is in their way.');
-
-  const min = [Math.min(withPosts.min[0], plateRect[0]), Math.min(withPosts.min[1], plateRect[1]), 0];
-  const max = [Math.max(withPosts.max[0], plateRect[2]), Math.max(withPosts.max[1], plateRect[3]), zb + boundsZ(topPart.positions)];
+  if (slotted) topPart = { ...topPart, ...slotForClips(wasm, topPart, clips.filter((c) => over[c.side]), [ox0, oy0, ox1, oy1], tpTopC, RECESS, o.snap) };
+  notes.splice(0, first.notes.length, ...withClips.notes);
+  if (slotted) notes.push('The top part reaches past the wall bracket, so it rests on it and the clips there come up through slots in its plate, hooking into shallow pockets below where its device lies.');
+  notes.push(`Print the top as its own part. It presses straight onto the wall bracket and the ${clips.length} clips snap over it, so it needs no screws.${o.hold === 'wrap' ? ' The top end stays clear, so the first device still slides in and out with the top part on.' : ''}`);
+  const tz = boundsZ(topPart.positions);
   return {
-    parts: [{ name: name0, positions: withPosts.positions, indices: withPosts.indices, lift: 0 }, topPart],
+    parts: [{ name: name0, positions: withClips.positions, indices: withClips.indices, lift: 0 }, topPart],
     placed,
-    base: withPosts,
-    posts,
+    base: withClips,
+    posts: [],
+    clips,
     notes,
-    min,
-    max,
+    min: [Math.min(withClips.min[0], plateRect[0]), Math.min(withClips.min[1], plateRect[1]), 0],
+    max: [Math.max(withClips.max[0], plateRect[2]), Math.max(withClips.max[1], plateRect[3]), zr + tz],
   };
+}
+
+/**
+ * Cut a slot for each clip's arm through the top part's plate, and a shallow pocket for its hook.
+ * Coordinates match bracket.js's clip arms.
+ * @param {any} wasm
+ * @param {{ positions: Float32Array, indices: Uint32Array }} part in its own frame (plate from z = 0)
+ * @param {{ side: string, a: number, w: number }[]} clips
+ * @param {number[]} outer the wall bracket's outer edges
+ * @param {number} plate the top part's plate thickness
+ * @param {number} recess pocket depth
+ * @param {number} snap hook reach
+ */
+function slotForClips(wasm, part, clips, outer, plate, recess, snap) {
+  const { Manifold, Mesh } = wasm;
+  const trash = [];
+  const keep = (/** @type {any} */ m) => (trash.push(m), m);
+  try {
+    const me = new Mesh({ numProp: 3, vertProperties: part.positions, triVerts: part.indices });
+    me.merge();
+    let m = keep(new Manifold(me));
+    const [ox0, oy0, ox1, oy1] = outer;
+    const t = 2.4, gap = CLIP_GAP;
+    const cuts = [];
+    for (const c of clips) {
+      const vert = c.side === 'left' || c.side === 'right';
+      const e = c.side === 'left' ? ox0 : c.side === 'right' ? ox1 : c.side === 'down' ? oy0 : oy1;
+      const sg = c.side === 'left' || c.side === 'down' ? 1 : -1;
+      const inner = e - sg * gap, outerN = inner - sg * t;
+      const a0 = c.a - c.w / 2, a1 = c.a + c.w / 2;
+      const B = (/** @type {number} */ n0, /** @type {number} */ n1, /** @type {number} */ b0, /** @type {number} */ b1, /** @type {number} */ z0, /** @type {number} */ z1) => {
+        const lo = Math.min(n0, n1), hi = Math.max(n0, n1);
+        const p = vert ? [lo, b0, z0] : [b0, lo, z0], q = vert ? [hi, b1, z1] : [b1, hi, z1];
+        return keep(Manifold.cube([q[0] - p[0], q[1] - p[1], q[2] - p[2]]).translate(p));
+      };
+      cuts.push(B(outerN - sg * 0.4, inner + sg * 0.4, a0 - 0.5, a1 + 0.5, -1, plate + 1));
+      cuts.push(B(outerN - sg * 0.5, e + sg * (snap + 0.8), a0 - 0.8, a1 + 0.8, plate - recess, plate + 1));
+    }
+    m = keep(m.subtract(keep(Manifold.union(cuts))));
+    const mesh = m.getMesh();
+    const np = mesh.numProp;
+    const V = mesh.vertProperties.length / np;
+    const positions = new Float32Array(V * 3);
+    for (let v = 0; v < V; v++) for (let k = 0; k < 3; k++) positions[v * 3 + k] = mesh.vertProperties[v * np + k];
+    return { positions, indices: new Uint32Array(mesh.triVerts) };
+  } finally {
+    for (const x of trash) try { x.delete(); } catch { /* freed */ }
+  }
 }
 
 /**

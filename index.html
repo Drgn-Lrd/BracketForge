@@ -128,11 +128,12 @@
       <button class="seg" id="v-arrows" aria-pressed="true">Cables</button>
       <button class="seg" id="v-frame">Fit view</button>
     </div>
-    <div class="legend">
-      <span><i class="sw bracket"></i>Bracket</span>
-      <span><i class="sw cable"></i>Cables</span>
-      <span><i class="sw wave"></i>Antennas raised</span>
-      <span><i class="sw air"></i>Air flow</span>
+    <div class="legend" role="group" aria-label="Show or hide">
+      <button class="lg" data-show="bracket" aria-pressed="true"><i class="sw bracket"></i>Bracket</button>
+      <button class="lg" data-show="device" aria-pressed="true"><i class="sw device"></i>Device</button>
+      <button class="lg" data-show="cables" aria-pressed="true"><i class="sw cable"></i>Cables</button>
+      <button class="lg" data-show="air" aria-pressed="true"><i class="sw air"></i>Vents and air flow</button>
+      <button class="lg" data-show="waves" aria-pressed="true"><i class="sw wave"></i>Antennas raised</button>
     </div>
     <div id="busy" class="busy" hidden><div class="busy-card mk-panel"><p>Loading the geometry engine…</p></div></div>
   </section>

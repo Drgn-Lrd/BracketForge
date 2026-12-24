@@ -290,8 +290,20 @@ function options() {
 const press = (id, on) => $(id).setAttribute('aria-pressed', String(on));
 $('v-wall').addEventListener('click', () => { viewer.show.print = false; press('v-wall', true); press('v-print', false); viewer.applyVisibility(); viewer.frame(); });
 $('v-print').addEventListener('click', () => { viewer.show.print = true; press('v-wall', false); press('v-print', true); viewer.applyVisibility(); viewer.frame(); });
-$('v-device').addEventListener('click', () => { viewer.show.device = !viewer.show.device; press('v-device', viewer.show.device); viewer.applyVisibility(); });
-$('v-arrows').addEventListener('click', () => { viewer.show.arrows = !viewer.show.arrows; press('v-arrows', viewer.show.arrows); viewer.applyVisibility(); });
+/** Show or hide one kind of thing; the legend and the view bar stay in step. @param {string} what @param {boolean} on */
+const showKind = (what, on) => {
+  /** @type {any} */ (viewer.show)[what] = on;
+  document.querySelectorAll(`.legend [data-show="${what}"]`).forEach((b) => b.setAttribute('aria-pressed', String(on)));
+  if (what === 'device') press('v-device', on);
+  if (what === 'cables') press('v-arrows', on);
+  viewer.applyVisibility();
+};
+$('v-device').addEventListener('click', () => showKind('device', !viewer.show.device));
+$('v-arrows').addEventListener('click', () => showKind('cables', !viewer.show.cables));
+document.querySelectorAll('.legend [data-show]').forEach((b) => b.addEventListener('click', () => {
+  const what = /** @type {HTMLElement} */ (b).dataset.show ?? '';
+  showKind(what, !(/** @type {any} */ (viewer.show)[what]));
+}));
 $('v-frame').addEventListener('click', () => viewer.frame());
 
 // ---------- theme
