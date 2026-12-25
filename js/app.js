@@ -230,7 +230,8 @@ function addItem(how) {
   const device = cloneDevice(slate);
   const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
   const base = { kind: 'device', device, wallFace: device.wallFace, downFace: device.downFace, gap: 20, dx: 0, dy: 0, patterns: '75,100',
-    screws: radio('screws'), hold: radio('hold'), earAxis: /** @type {HTMLSelectElement} */ ($('ear-axis')).value, bars: '2' };
+    screws: radio('screws'), hold: radio('hold'), earAxis: /** @type {HTMLSelectElement} */ ($('ear-axis')).value, bars: '2',
+    screwCount: Number(/** @type {HTMLSelectElement} */ ($('screw-count')).value) };
   if (how === 'beside') {
     let last = 0;
     state.items.forEach((it, k) => { if (it.level === 1) last = k + 1; });
@@ -284,7 +285,7 @@ function layoutItems() {
     out.push({
       kind: it.kind, device: it.device, patterns: patternsText(it.patterns ?? '75,100'), wallFace: it.wallFace, downFace: it.downFace,
       level: it.level, on: it.on, next: it.next, side: it.side, align: it.align, alignY: it.alignY, gap: it.gap, dx: it.dx, dy: it.dy,
-      attach: it.attach ?? 'snap', slide: it.slide ?? 'down', screws: it.screws, hold: it.hold, earAxis: it.earAxis, bars: it.bars === 'solid' ? 'solid' : Number(it.bars ?? 2),
+      attach: it.attach ?? 'snap', slide: it.slide ?? 'down', screws: it.screws, screwCount: it.screwCount, hold: it.hold, earAxis: it.earAxis, bars: it.bars === 'solid' ? 'solid' : Number(it.bars ?? 2),
     });
   }
   return out;
@@ -410,11 +411,12 @@ function renderItems() {
     if (it.kind === 'device') {
       const own = el('div', { class: 'row2' });
       if (it.level === 1 && mountSel.value === 'wall') {
-        own.append(selectRow('Screws', [['hidden', 'Hidden, on bars'], ['inside', 'Round ears inside'], ['outside', 'Ears outside'], ['plate', 'Solid plate past it']], it.screws ?? 'hidden', (v) => { it.screws = v; renderItems(); schedule(); }));
+        own.append(selectRow('Screws', [['hidden', 'Hidden, on bars'], ['inside', 'Round ears inside'], ['outside', 'Ears outside'], ['plate', 'Solid plate past it'], ['both', 'Inside and outside (snap-off ears)']], it.screws ?? 'hidden', (v) => { it.screws = v; renderItems(); schedule(); }));
+        own.append(selectRow('How many screws', [['4', '4'], ['6', '6'], ['8', '8']], String(it.screwCount ?? 4), (v) => { it.screwCount = Number(v); schedule(); }));
       }
       own.append(selectRow('Holding', [['wrap', 'Full wrap (slides in)'], ['snap', 'Snap in']], it.hold ?? 'wrap', (v) => { it.hold = v; schedule(); }));
-      if (it.level === 1 && mountSel.value === 'wall' && (it.screws === 'outside' || it.screws === 'plate')) {
-        own.append(selectRow('Ears or plate on', [['y', 'Top and bottom'], ['x', 'Left and right'], ['top', 'Top only (4 screws)']], it.earAxis ?? 'y', (v) => { it.earAxis = v; schedule(); }));
+      if (it.level === 1 && mountSel.value === 'wall' && (it.screws === 'outside' || it.screws === 'plate' || it.screws === 'both')) {
+        own.append(selectRow('Ears or plate on', [['y', 'Top and bottom'], ['x', 'Left and right'], ['top', 'Top only']], it.earAxis ?? 'y', (v) => { it.earAxis = v; schedule(); }));
       }
       card.append(own);
     }
@@ -482,7 +484,7 @@ function faceLabelFor(d, f) {
 const screwSel = /** @type {HTMLSelectElement} */ ($('screw'));
 for (const [k, s] of Object.entries(SCREWS)) screwSel.add(new Option(s.label, k));
 screwSel.addEventListener('change', () => { state.screw = screwSel.value; schedule(); });
-for (const el of document.querySelectorAll('input[name=screws], input[name=hold], #ear-axis, #vent-windows')) el.addEventListener('change', schedule);
+for (const el of document.querySelectorAll('input[name=screws], input[name=hold], #ear-axis, #vent-windows, #screw-count')) el.addEventListener('change', schedule);
 const sliders = /** @type {const} */ (['fit', 'wall', 'plate', 'lip', 'snap', 'margin']);
 for (const id of sliders) {
   const inp = /** @type {HTMLInputElement} */ ($(id));
@@ -526,6 +528,7 @@ function options() {
     earAxis: /** @type {any} */ (/** @type {HTMLSelectElement} */ ($('ear-axis')).value),
     fit: num('fit'), wall: num('wall'), plate: num('plate'), lip: num('lip'), snap: num('snap'), margin: num('margin'),
     screwD: sc.screwD, headD: sc.headD,
+    screwCount: Number(/** @type {HTMLSelectElement} */ ($('screw-count')).value),
     ventWindows: /** @type {HTMLInputElement} */ ($('vent-windows')).checked,
     mount: mountSel.value,
     split: /** @type {HTMLSelectElement} */ ($('split')).value,
@@ -636,7 +639,7 @@ function showResult(asm, o) {
   });
   const sc = SCREWS[/** @type {keyof typeof SCREWS} */ (state.screw)];
   const holes = asm.base.holes?.length ?? 0;
-  if (o.mount === 'wall' || state.vesaWall) li('ok', `${holes} wall screws, ${sc.label}.${(o.screws === 'hidden' || o.screws === 'inside') && !state.vesaWall ? ' Screw the bracket up first; the device covers the screws.' : ''}`);
+  if (o.mount === 'wall' || state.vesaWall) li('ok', `${holes} wall screws, ${sc.label}.${(o.screws === 'hidden' || o.screws === 'inside' || o.screws === 'both') && !state.vesaWall ? ' Screw the bracket up first; the device covers the inside screws.' : ''}`);
   else if (o.mount === 'ball') li('warn', 'Held by a 17 mm ball: it may be weak with heavy gear.');
   else li('ok', `${holes} M4 holes on the VESA ${(o.mountPattern ?? []).join(' and ')} pattern.`);
   for (const n of asm.notes) li('wip', n);
@@ -676,7 +679,7 @@ $('btn-export').addEventListener('click', async () => {
 // ---------- keep settings across a page reload (inside a Claude artifact)
 function snapshotState() {
   const vals = {};
-  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern, #split, #ball-base')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
+  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern, #split, #ball-base, #screw-count')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
   const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
   return { preset: presetSel.value, vesaWall: state.vesaWall, items: state.items, device: state.device, wallFace: state.wallFace, downFace: state.downFace, screw: state.screw, vals, screws: radio('screws'), hold: radio('hold'), ballMake: /** @type {HTMLInputElement} */ ($('ball-make')).checked };
 }

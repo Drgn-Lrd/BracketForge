@@ -428,6 +428,28 @@ test('every wall bracket gets at least 4 screw holes, spaced apart (2 can twist)
   const ballAsm = buildLayout(wasm, [dev(S, { level: 1 })], { mount: 'ball', ballMake: true, ballBase: 'plate' });
   assert(ballAsm.notes.some((n) => /four #6/.test(n)), 'ball wall plate has 4 screws');
 });
+test('6 and 8 screws, and inside plus outside with snap-off ears', () => {
+  const bad = [];
+  for (const d of [...PRESETS, customDevice()]) for (const screws of ['hidden', 'inside', 'outside', 'plate', 'both']) for (const n of [6, 8]) for (const earAxis of ['y', 'x', 'top']) {
+    if ((screws === 'hidden' || screws === 'inside') && earAxis !== 'y') continue;
+    const r = buildBracket(wasm, place(d, { wallFace: d.wallFace, downFace: d.downFace, z0: 4 }), { screws, earAxis, hold: 'wrap', screwCount: n });
+    const h = r.holes;
+    const want = screws === 'both' ? 2 * n : n;
+    let close = false;
+    for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (Math.hypot(h[i][0] - h[j][0], h[i][1] - h[j][1]) < 9) close = true;
+    if (h.length !== want || close) bad.push(`${d.id} ${screws} ${n} ${earAxis}: ${h.length}${close ? ' (too close)' : ''}`);
+    if (screws === 'both' && !r.notes.some((x) => /snaps off/.test(x))) bad.push(`${d.id} both: no snap-off note`);
+  }
+  assert(!bad.length, bad.slice(0, 8).join('; ') + (bad.length > 8 ? ` …and ${bad.length - 8} more` : ''));
+  // the snap-off groove leaves a 1 mm web at the ear root
+  const C = byId('ugreen-cm953');
+  const r = buildBracket(wasm, place(C, { wallFace: C.wallFace, downFace: C.downFace, z0: 4 }), { screws: 'both', earAxis: 'y', hold: 'wrap' });
+  const P = place(C, { wallFace: C.wallFace, downFace: C.downFace, z0: 4 });
+  const oy1 = r.info.outer[3], x = r.holes.find((hh) => hh[1] > oy1)[0];
+  assert(materialIn(r, [x - 2, oy1 + 0.5, 0], [x + 2, oy1 + 1.3, 1]) > 2, 'web under the groove');
+  assert(materialIn(r, [x - 2, oy1 + 0.5, 1.2], [x + 2, oy1 + 1.3, 4]) < 0.5, 'groove above it');
+  void P;
+});
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');

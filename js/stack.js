@@ -578,7 +578,7 @@ export function buildLayout(wasm, items0, options = {}) {
       const P = place(/** @type {Device} */ (it.device), { wallFace: /** @type {Face} */ (it.wallFace), downFace: /** @type {Face} */ (it.downFace), z0: o.plate, x: rcx(r), y: rcy(r) });
       placed.set(i, P);
       const mounted = o.mount && o.mount !== 'wall';
-      const bo = { ...o, hold: /** @type {'wrap'|'snap'} */ (hold1.get(i)), screws: mounted ? 'frame' : it.screws ?? o.screws, earAxis: it.earAxis ?? o.earAxis };
+      const bo = { ...o, hold: /** @type {'wrap'|'snap'} */ (hold1.get(i)), screws: mounted ? 'frame' : it.screws ?? o.screws, screwCount: it.screwCount ?? o.screwCount, earAxis: it.earAxis ?? o.earAxis };
       const res = cradleFor(i, P, bo, 0, single || i === wallIds[0] ? '' : `${shortName(it)}: `);
       cradles.push(res);
       if (i === wallIds[0]) base0 = res;
