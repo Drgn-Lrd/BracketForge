@@ -89,3 +89,5 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .item-head span { flex: 1; }
 .item .x { padding: .2em .55em; }
 .item.join { background: transparent; border: 1px dashed var(--border); }
+
+.warn-text { color: var(--warn, #e0a040); margin: 0; }

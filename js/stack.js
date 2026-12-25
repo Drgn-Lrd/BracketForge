@@ -50,6 +50,8 @@ import { buildBracket, DEFAULTS, CLIP_GAP } from './bracket.js';
  * @property {Uint32Array} indices
  * @property {number} lift how far up from the wall it sits when mounted
  * @property {boolean} [flip] turned over when mounted: on the wall its z runs from lift back toward the wall
+ * @property {number} [wallRot] how it sits on the wall: turned this far about X (radians), then moved by wallPos
+ * @property {number[]} [wallPos]
  */
 
 /**
@@ -434,6 +436,8 @@ function cutPlate(wasm, part, holes, notches, t) {
  */
 export function buildLayout(wasm, items0, options = {}) {
   const o = { ...DEFAULTS, ...options };
+  // a ball mount's dovetail slot needs a thicker back plate
+  if (o.mount === 'ball') o.plate = Math.max(o.plate, 8);
   const { Manifold } = wasm;
   const trash = [];
   const keep = (/** @type {any} */ m) => (trash.push(m), m);
@@ -617,7 +621,15 @@ export function buildLayout(wasm, items0, options = {}) {
     /** @type {AssemblyPart[]} */
     const behind = [];
     let backZ = 0;
-    if (o.mount && o.mount !== 'wall') {
+    if (o.mount === 'ball') {
+      const outers = cradles.map((c) => c.info.outer);
+      const bm = ballMount(wasm, wallPart, outers, o);
+      wallPart = { ...wallPart, name: wallPart.name.replace(/ wall (bracket|plate)$/, ' ball mount'), positions: bm.positions, indices: bm.indices };
+      holes = [];
+      notes.push(...bm.notes);
+      behind.push(...bm.extra);
+      backZ = bm.backZ;
+    } else if (o.mount && o.mount !== 'wall') {
       const outers = cradles.map((c) => c.info.outer);
       const vm = vesaMount(wasm, wallPart, outers, o);
       wallPart = { ...wallPart, name: wallPart.name.replace(/ wall (bracket|plate)$/, o.mount === 'arm' ? ' VESA mount' : ' monitor mount'), positions: vm.positions, indices: vm.indices };
@@ -635,7 +647,7 @@ export function buildLayout(wasm, items0, options = {}) {
     for (const p of parts) {
       const b = bounds2(p.positions);
       for (let k = 0; k < 2; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]); }
-      if (!p.flip) max[2] = Math.max(max[2], b.max[2] + p.lift);
+      if (!p.flip && p.wallRot == null) max[2] = Math.max(max[2], b.max[2] + p.lift);
     }
     const order = [...placed.keys()].sort((a, b) => a - b);
     return {
@@ -751,6 +763,107 @@ function vesaCuts(wasm, patterns, center, t, keep) {
   const inner = Math.min(...patterns) - 18;
   if (inner > 20) cuts.push(keep(Manifold.cube([inner, inner, t + 2]).translate([center[0] - inner / 2, center[1] - inner / 2, -1])));
   return cuts;
+}
+
+/**
+ * A 17 mm ball mount (the ball itself not included): a dovetail slot in a thick hub on the bracket's back, and two
+ * parts to print: the socket, whose dovetail slides up into the slot from below, and the lock ring that screws onto it.
+ * The socket's fingers snap over the ball; the ring's top lip squeezes their flared tips to lock it. The socket prints
+ * on its own tipped 45° so its layers don't run across the fingers.
+ * @param {any} wasm @param {{ positions: Float32Array, indices: Uint32Array }} wall @param {number[][]} outers
+ * @param {BracketOptions} o
+ */
+function ballMount(wasm, wall, outers, o) {
+  const { Manifold, CrossSection } = wasm;
+  const trash = [];
+  const keep = (/** @type {any} */ m) => (trash.push(m), m);
+  try {
+    const U = outers.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+    const cx = (U[0] + U[2]) / 2, cy = (U[1] + U[3]) / 2;
+    const t = o.plate;
+    const box = (/** @type {number[]} */ p0, /** @type {number[]} */ p1) => keep(Manifold.cube([p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]).translate(p0));
+    const hull = (/** @type {any[]} */ ms) => keep(Manifold.hull(ms));
+    // ---- the hub on the bracket, tied to its frame by an X, with the dovetail slot cut from the back
+    const hw = 23, hh = 25;
+    const hubCs = keep(keep(CrossSection.square([2 * hw - 10, 2 * hh - 10])).offset(5, 'Round', 2, 32));
+    const add = [keep(keep(hubCs.extrude(t)).translate([cx - hw + 5, cy - hh + 5, 0]))];
+    const W = 14;
+    const bar = (/** @type {number[]} */ a, /** @type {number[]} */ b) => hull([keep(Manifold.cylinder(t, W / 2, W / 2, 24).translate([a[0], a[1], 0])), keep(Manifold.cylinder(t, W / 2, W / 2, 24).translate([b[0], b[1], 0]))]);
+    const arms = [];
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const reach = Math.min(sx > 0 ? U[2] - cx : cx - U[0], sy > 0 ? U[3] - cy : cy - U[1]);
+      arms.push(bar([cx, cy], [cx + sx * reach, cy + sy * reach]));
+    }
+    const onBracket = keep(Manifold.union(outers.map((r) => box([r[0], r[1], 0], [r[2], r[3], t]))));
+    add.push(keep(keep(Manifold.union(arms)).intersect(onBracket)));
+    const c = 0.2; // clearance per side
+    const slotTop = cy + 16, tongueTop = slotTop - 0.5, low = cy - hh;
+    const dz = 4; // dovetail depth
+    // open all the way out through the bottom of the bracket, so the socket can slide in from below
+    const slot = hull([box([cx - W / 2 - c, U[1] - 10, -1], [cx + W / 2 + c, slotTop, 0]), box([cx - 9 - c, U[1] - 10, dz + c - 0.01], [cx + 9 + c, slotTop, dz + c])]);
+    let m = keep(keep(toManifold(wasm, wall, keep).add(keep(Manifold.union(add)))).subtract(slot));
+
+    // ---- the socket, built where it sits: base plate behind the bracket, dovetail into the slot, cup toward the ball
+    const by0 = low, by1 = tongueTop, bcy = (by0 + by1) / 2;
+    const tongue = hull([box([cx - W / 2, by0, 0], [cx + W / 2, by1, 0.01]), box([cx - 9, by0, dz - 0.01], [cx + 9, by1, dz])]);
+    const base = box([cx - 16, by0, -5], [cx + 16, by1, 0]);
+    const neck = box([cx - W / 2, by0, -0.01], [cx + W / 2, by1, 0.01]);
+    // the cup in its own frame: axis +z from its foot at z = 0
+    const pitch = 3, rT = 11.4, e = 0.8, rIn = 8.65, ballZ = 14, top = 18.5;
+    const thread = (/** @type {number} */ grow, /** @type {number} */ z0, /** @type {number} */ z1) =>
+      keep(keep(keep(CrossSection.circle(rT + grow, 72)).translate([e, 0])).extrude(z1 - z0, Math.ceil((z1 - z0) * 12), ((z1 - z0) / pitch) * 360)).translate([0, 0, z0]);
+    // the twist starts at z0, so both threads use z0 = 2 to stay in step
+    const cupParts = [
+      keep(Manifold.cylinder(2.01, rT + e, rT + e, 72)),
+      thread(0, 2, 8),
+      keep(Manifold.cylinder(8.6, 9.9, 9.9, 72).translate([0, 0, 7.9])),
+      keep(Manifold.cylinder(2, 9.9, 10.4, 72).translate([0, 0, top - 2])),
+    ];
+    let cup = keep(Manifold.union(cupParts));
+    const cupCuts = [keep(Manifold.sphere(rIn, 64).translate([0, 0, ballZ])), keep(Manifold.cylinder(10, 7.6, 7.6, 48).translate([0, 0, top - 0.5]))];
+    for (const ang of [0, 90]) cupCuts.push(keep(keep(Manifold.cube([30, 1.6, top - 9 + 1]).translate([-15, -0.8, 9])).rotate([0, 0, ang])));
+    cup = keep(cup.subtract(keep(Manifold.union(cupCuts))));
+    // the lock ring in the same frame, screwed down: thread inside, then a bore, then a lip that squeezes the tips
+    const r0 = 4.5, r1 = 17.5;
+    let ring = keep(Manifold.cylinder(r1 - r0, 15.5, 15.5, 12).translate([0, 0, r0]));
+    ring = keep(ring.subtract(keep(Manifold.union([
+      thread(0.35, 2, 9),
+      keep(Manifold.cylinder(15.5 - 8, 10.75, 10.75, 72).translate([0, 0, 8])),
+      keep(Manifold.cylinder(2.01, 10.75, 9.95, 72).translate([0, 0, 15.5])),
+      keep(Manifold.cylinder(4, 9.95, 9.95, 72).translate([0, 0, 17])),
+    ]))));
+    // into place: turned over so the cup points away from the device, foot on the base plate's back
+    const place = (/** @type {any} */ x) => keep(keep(x.rotate([180, 0, 0])).translate([cx, bcy, -5]));
+    const socketW = keep(Manifold.union([base, neck, tongue, place(cup)]));
+    const ringW = place(ring);
+
+    /**
+     * A part to print, with how it sits on the wall: print positions P, wall = Rx(rot)·P + pos.
+     * @param {any} w @param {number} deg rotation about X from wall to print @param {string} name
+     */
+    const printed = (w, deg, name) => {
+      const pm = keep(w.rotate([deg, 0, 0]));
+      const bb = pm.boundingBox();
+      const d = [-(bb.min[0] + bb.max[0]) / 2, -(bb.min[1] + bb.max[1]) / 2, -bb.min[2]];
+      const out = fromManifold(keep(pm.translate(d)));
+      const th = (-deg * Math.PI) / 180;
+      const pos = [-d[0], -(d[1] * Math.cos(th) - d[2] * Math.sin(th)), -(d[1] * Math.sin(th) + d[2] * Math.cos(th))];
+      return { name, positions: out.positions, indices: out.indices, lift: 0, wallRot: th, wallPos: pos };
+    };
+    const bbS = socketW.boundingBox();
+    return {
+      ...fromManifold(m),
+      extra: [printed(socketW, -135, '17 mm ball socket'), printed(ringW, 180, '17 mm ball lock ring')],
+      backZ: bbS.min[2] - 8.5,
+      notes: [
+        'A 17 mm ball is small for this much gear, so the mount may be weak, above all with heavy devices or a long arm.',
+        `The socket slides up into the dovetail slot on the back of the bracket from below and stops at its closed top; the bracket’s weight keeps it seated. The back plate is ${t} mm thick so the slot has room.`,
+        'The socket prints on its own, tipped 45° so its layers run across the fingers at an angle; turn on supports. The lock ring prints flat. Put the ring over the ball first, press the ball into the socket, then screw the ring down to lock it.',
+      ],
+    };
+  } finally {
+    for (const z of trash) try { z.delete(); } catch { /* freed */ }
+  }
 }
 
 /**

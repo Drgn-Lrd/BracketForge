@@ -496,7 +496,8 @@ for (const id of sliders) {
 const mountSel = /** @type {HTMLSelectElement} */ ($('mount'));
 function showMount() {
   const m = mountSel.value;
-  $('mount-pattern-row').hidden = m === 'wall';
+  $('mount-pattern-row').hidden = m === 'wall' || m === 'ball';
+  $('ball-note').hidden = m !== 'ball';
   $('standoff-rows').hidden = m !== 'monitor';
   for (const e of document.querySelectorAll('.wall-only')) /** @type {HTMLElement} */ (e).hidden = m !== 'wall';
 }
@@ -629,6 +630,7 @@ function showResult(asm, o) {
   const sc = SCREWS[/** @type {keyof typeof SCREWS} */ (state.screw)];
   const holes = asm.base.holes?.length ?? 0;
   if (o.mount === 'wall' || state.vesaWall) li('ok', `${holes} wall screws, ${sc.label}.${(o.screws === 'hidden' || o.screws === 'inside') && !state.vesaWall ? ' Screw the bracket up first; the device covers the screws.' : ''}`);
+  else if (o.mount === 'ball') li('warn', 'Held by a 17 mm ball: it may be weak with heavy gear.');
   else li('ok', `${holes} M4 holes on the VESA ${(o.mountPattern ?? []).join(' and ')} pattern.`);
   for (const n of asm.notes) li('wip', n);
   // the split choice under the preview only matters with more than one device on the wall

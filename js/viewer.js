@@ -125,6 +125,8 @@ export class Viewer {
       const mesh = new THREE.Mesh(flat, i === 0 ? mat : mat2);
       mesh.userData.lift = part.lift;
       mesh.userData.flip = !!part.flip;
+      mesh.userData.wallRot = /** @type {any} */ (part).wallRot;
+      mesh.userData.wallPos = /** @type {any} */ (part).wallPos;
       this.bracket.add(mesh);
     });
     this.root.add(this.bracket);
@@ -184,8 +186,10 @@ export class Viewer {
           x += prev.geometry.boundingBox.max.x - /** @type {any} */ (m).geometry.boundingBox.min.x + 10;
           m.position.set(x, 0, 0);
         } else m.position.set(0, 0, print ? 0 : lift);
-        // a part that's turned over when mounted (the standoff X) shows that way on the wall
-        m.rotation.set(!print && m.userData.flip ? Math.PI : 0, 0, 0);
+        // a part that's turned when mounted (the standoff X, a ball socket) shows that way on the wall
+        const rot = m.userData.wallRot ?? (m.userData.flip ? Math.PI : 0);
+        m.rotation.set(print ? 0 : rot, 0, 0);
+        if (!print && m.userData.wallPos) m.position.set(m.userData.wallPos[0], m.userData.wallPos[1], m.userData.wallPos[2]);
       });
       void b;
     }

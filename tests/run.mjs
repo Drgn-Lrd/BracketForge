@@ -365,6 +365,27 @@ for (const mount of ['arm', 'monitor']) {
     } else assert(asm.parts.length === 1, 'no standoff on an arm');
   });
 }
+test('17 mm ball mount: socket slides into the dovetail, ring fits, socket prints tipped 45°', () => {
+  const S = byId('glinet-slate7');
+  const asm = buildLayout(wasm, [dev(S, { level: 1 })], { mount: 'ball' });
+  const [wall, sock, ring] = [asm.parts[0], asm.parts.find((p) => /socket/.test(p.name)), asm.parts.find((p) => /lock ring/.test(p.name))];
+  assert(sock && ring && /ball mount/.test(wall.name), asm.parts.map((p) => p.name).join(', '));
+  assert(asm.notes.some((n) => /may be weak/.test(n)), 'weak notice');
+  const toWall = (p) => { const th = p.wallRot ?? 0, c = Math.cos(th), sn = Math.sin(th), w = p.wallPos ?? [0, 0, p.lift]; const out = new Float32Array(p.positions.length);
+    for (let k = 0; k < p.positions.length; k += 3) { const x = p.positions[k], y = p.positions[k + 1], z = p.positions[k + 2]; out[k] = x + w[0]; out[k + 1] = y * c - z * sn + w[1]; out[k + 2] = y * sn + z * c + w[2]; } return out; };
+  const M = (pos, idx) => { const me = new wasm.Mesh({ numProp: 3, vertProperties: pos, triVerts: idx }); me.merge(); return new wasm.Manifold(me); };
+  const W = M(wall.positions, wall.indices), So = M(toWall(sock), sock.indices), R = M(toWall(ring), ring.indices);
+  assert(W.decompose().length === 1 && So.decompose().length === 1 && R.decompose().length === 1, 'each part whole');
+  assert(clash(W, So) < 0.05, 'socket sits in the slot without touching');
+  for (let d = 5; d <= 50; d += 5) { const m = So.translate([0, -d, 0]); assert(clash(m, W) < 0.05, 'slides out downward at ' + d); m.delete(); }
+  const back = So.translate([0, 0, -1]), up = So.translate([0, 1, 0]);
+  assert(clash(back, W) > 5, 'dovetail keeps it from pulling off');
+  assert(clash(up, W) > 5, 'stops at the top of the slot');
+  assert(clash(R, So) < 3, 'ring only squeezes the finger tips');
+  // printed tipped: the cup axis is 45° from the bed
+  assert(Math.abs(Math.abs(sock.wallRot) - (3 * Math.PI) / 4) < 1e-6, 'socket prints at 45°');
+  for (const m of [W, So, R, back, up]) m.delete();
+});
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');
