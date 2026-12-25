@@ -855,19 +855,93 @@ function ballMount(wasm, wall, outers, o) {
       return { name, positions: out.positions, indices: out.indices, lift: 0, wallRot: th, wallPos: pos };
     };
     const bbS = socketW.boundingBox();
+    const extra = [printed(socketW, -135, '17 mm ball socket'), printed(ringW, 180, '17 mm ball lock ring')];
+    let backZ = bbS.min[2] - 8.5;
+    const ballNotes = [];
+    if (o.ballMake) {
+      const ball = ballPart(wasm, o.ballBase ?? 'tripod', o.mountPattern?.length ? o.mountPattern : [75, 100], keep);
+      // on the wall: base behind, ball pointing at the device, its center where the socket holds it
+      const pos = [cx, bcy, -5 - ballZ - ball.centerZ];
+      extra.push({ name: ball.name, positions: ball.positions, indices: ball.indices, lift: 0, wallRot: 0, wallPos: pos });
+      backZ = pos[2];
+      ballNotes.push(ball.note);
+    }
     return {
       ...fromManifold(m),
-      extra: [printed(socketW, -135, '17 mm ball socket'), printed(ringW, 180, '17 mm ball lock ring')],
-      backZ: bbS.min[2] - 8.5,
+      extra,
+      backZ,
       notes: [
         'A 17 mm ball is small for this much gear, so the mount may be weak, above all with heavy devices or a long arm.',
         `The socket slides up into the dovetail slot on the back of the bracket from below and stops at its closed top; the bracket’s weight keeps it seated. The back plate is ${t} mm thick so the slot has room.`,
+        ...ballNotes,
         'The socket prints on its own, tipped 45° so its layers run across the fingers at an angle. Its top end is cut at 45°, so it stands on that face with no supports. The lock ring prints flat. Put the ring over the ball first, press the ball into the socket, then screw the ring down to lock it.',
       ],
     };
   } finally {
     for (const z of trash) try { z.delete(); } catch { /* freed */ }
   }
+}
+
+/**
+ * The 17 mm ball itself, on a neck, standing on its base, built as it prints: base on the bed, ball up.
+ * Bases: a 1/4 in tripod screw (a round foot with a pocket for a 1/4-20 nut), a small 30 mm wall plate with two
+ * screws, or a VESA plate.
+ * @param {any} wasm @param {'tripod'|'plate'|'vesa'} kind @param {number[]} patterns @param {(m: any) => any} keep
+ */
+function ballPart(wasm, kind, patterns, keep) {
+  const { Manifold, CrossSection } = wasm;
+  const R = 8.45; // a hair under 17 mm, since printed balls come out a little fat
+  const neckR = 4.5;
+  let baseT, base, cuts = [], name, note;
+  if (kind === 'vesa') {
+    const p = Math.max(...patterns), side = p + 24;
+    baseT = 6;
+    base = keep(keep(keep(CrossSection.square([side - 10, side - 10])).offset(5, 'Round', 2, 32)).extrude(baseT)).translate([-side / 2 + 5, -side / 2 + 5, 0]);
+    for (const q of patterns) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const x = (sx * q) / 2, y = (sy * q) / 2;
+      cuts.push(keep(Manifold.cylinder(baseT + 2, 2.25, 2.25, 32).translate([x, y, -1])));
+      cuts.push(keep(Manifold.cylinder(2.01, 2.25, 4.25, 32).translate([x, y, baseT - 2])));
+    }
+    // ribs from the neck out toward the holes keep the big plate from flexing
+    const ribs = [];
+    for (const a of [45, 135, 225, 315]) ribs.push(keep(keep(Manifold.cube([p / 2 - 6, 4, 4]).translate([6, -2, baseT - 0.01])).rotate([0, 0, a])));
+    base = keep(Manifold.union([base, ...ribs]));
+    name = `17 mm ball on a VESA ${patterns.join(' and ')} plate`;
+    note = `The ball on its VESA plate takes M4 flat-head screws from the ball side into the monitor or arm.`;
+  } else if (kind === 'plate') {
+    baseT = 5;
+    base = keep(keep(keep(CrossSection.square([22, 22])).offset(4, 'Round', 2, 32)).extrude(baseT)).translate([-11, -11, 0]);
+    for (const [x, y] of [[-9.5, -9.5], [9.5, 9.5]]) {
+      cuts.push(keep(Manifold.cylinder(baseT + 2, 2, 2, 32).translate([x, y, -1])));
+      cuts.push(keep(Manifold.cylinder(1.76, 2, 3.75, 32).translate([x, y, baseT - 1.75])));
+    }
+    name = '17 mm ball on a 30 mm wall plate';
+    note = 'The ball’s 30 × 30 mm wall plate takes two #6 or M3.5 flat-head screws, at opposite corners.';
+  } else {
+    baseT = 12;
+    base = keep(Manifold.cylinder(baseT, 13, 13, 64));
+    // a 1/4-20 hex nut (7/16 in across flats, 7/32 in thick) drops into a pocket from below; the screw comes up through it
+    const af = 11.3, nr = af / Math.sqrt(3);
+    cuts.push(keep(Manifold.cylinder(6, nr, nr, 6).translate([0, 0, -0.01])));
+    cuts.push(keep(Manifold.cylinder(baseT - 2, 3.4, 3.4, 32).translate([0, 0, -0.01])));
+    name = '17 mm ball on a 1/4 in tripod screw base';
+    note = 'Press a 1/4-20 hex nut into the pocket under the ball’s base, then it screws onto any 1/4 in tripod or camera screw up to about 9 mm long.';
+  }
+  const centerOff = 18; // ball center above the base, so the lock ring clears the neck
+  const cz = baseT + centerOff;
+  const coneZ = cz - R * Math.SQRT1_2; // where the ball's surface reaches 45°, so it prints without supports
+  const coneR = R * Math.SQRT1_2;
+  const parts = [
+    base,
+    keep(Manifold.cylinder(3.5, 8, neckR, 48).translate([0, 0, baseT - 0.01])),
+    keep(Manifold.cylinder(coneZ - (coneR - neckR) - baseT + 0.02, neckR, neckR, 48).translate([0, 0, baseT])),
+    keep(Manifold.cylinder(coneR - neckR, neckR, coneR, 48).translate([0, 0, coneZ - (coneR - neckR)])),
+    keep(Manifold.sphere(R, 96).translate([0, 0, cz])),
+  ];
+  let m = keep(Manifold.union(parts));
+  if (cuts.length) m = keep(m.subtract(keep(Manifold.union(cuts))));
+  const out = fromManifold(m);
+  return { ...out, name, note, centerZ: cz, height: cz + R };
 }
 
 /**

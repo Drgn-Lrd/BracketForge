@@ -496,14 +496,19 @@ for (const id of sliders) {
 const mountSel = /** @type {HTMLSelectElement} */ ($('mount'));
 function showMount() {
   const m = mountSel.value;
-  $('mount-pattern-row').hidden = m === 'wall' || m === 'ball';
+  const ballMake = /** @type {HTMLInputElement} */ ($('ball-make')).checked;
+  const ballBase = /** @type {HTMLSelectElement} */ ($('ball-base')).value;
+  $('mount-pattern-row').hidden = m === 'wall' || (m === 'ball' && !(ballMake && ballBase === 'vesa'));
   $('ball-note').hidden = m !== 'ball';
+  $('ball-rows').hidden = m !== 'ball';
+  $('ball-base-row').hidden = !ballMake;
   $('standoff-rows').hidden = m !== 'monitor';
   for (const e of document.querySelectorAll('.wall-only')) /** @type {HTMLElement} */ (e).hidden = m !== 'wall';
 }
 mountSel.addEventListener('change', () => { showMount(); renderItems(); schedule(); });
 $('split').addEventListener('change', schedule);
 $('mount-pattern').addEventListener('change', schedule);
+for (const id of ['ball-make', 'ball-base']) $(id).addEventListener('change', () => { showMount(); schedule(); });
 for (const id of ['so-tl', 'so-tr', 'so-bl', 'so-br']) {
   const inp = /** @type {HTMLInputElement} */ ($(id));
   const show = () => { $('o-' + id).textContent = `${inp.value} mm`; };
@@ -524,6 +529,8 @@ function options() {
     ventWindows: /** @type {HTMLInputElement} */ ($('vent-windows')).checked,
     mount: mountSel.value,
     split: /** @type {HTMLSelectElement} */ ($('split')).value,
+    ballMake: /** @type {HTMLInputElement} */ ($('ball-make')).checked,
+    ballBase: /** @type {HTMLSelectElement} */ ($('ball-base')).value,
     mountPattern: patternsText(/** @type {HTMLSelectElement} */ ($('mount-pattern')).value).filter((p, _, all) => mountSel.value !== 'monitor' || p === Math.max(...all)),
     standoffs: { tl: num('so-tl'), tr: num('so-tr'), bl: num('so-bl'), br: num('so-br') },
   };
@@ -669,9 +676,9 @@ $('btn-export').addEventListener('click', async () => {
 // ---------- keep settings across a page reload (inside a Claude artifact)
 function snapshotState() {
   const vals = {};
-  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern, #split')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
+  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern, #split, #ball-base')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
   const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
-  return { preset: presetSel.value, vesaWall: state.vesaWall, items: state.items, device: state.device, wallFace: state.wallFace, downFace: state.downFace, screw: state.screw, vals, screws: radio('screws'), hold: radio('hold') };
+  return { preset: presetSel.value, vesaWall: state.vesaWall, items: state.items, device: state.device, wallFace: state.wallFace, downFace: state.downFace, screw: state.screw, vals, screws: radio('screws'), hold: radio('hold'), ballMake: /** @type {HTMLInputElement} */ ($('ball-make')).checked };
 }
 /** @param {any} d */
 function restoreState(d) {
@@ -688,6 +695,7 @@ function restoreState(d) {
     const el = /** @type {HTMLInputElement | null} */ (document.getElementById(id));
     if (el) { el.value = String(v); el.dispatchEvent(new Event('input')); }
   }
+  /** @type {HTMLInputElement} */ ($('ball-make')).checked = !!d.ballMake;
   for (const n of ['screws', 'hold']) {
     const el = /** @type {HTMLInputElement | null} */ (document.querySelector(`input[name=${n}][value=${d[n]}]`));
     if (el) el.checked = true;

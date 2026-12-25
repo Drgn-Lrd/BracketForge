@@ -393,6 +393,26 @@ test('17 mm ball mount: socket slides into the dovetail, ring fits, socket print
   assert(bed > 200, 'flat face on the bed: ' + Math.round(bed) + ' mm2');
   for (const m of [W, So, R, back, up]) m.delete();
 });
+for (const ballBase of ['tripod', 'plate', 'vesa']) {
+  test(`17 mm ball itself, on a ${ballBase} base, sits in the socket`, () => {
+    const S = byId('glinet-slate7');
+    const asm = buildLayout(wasm, [dev(S, { level: 1 })], { mount: 'ball', ballMake: true, ballBase, mountPattern: [75, 100] });
+    const ball = asm.parts.find((p) => /^17 mm ball on/.test(p.name)), sock = asm.parts.find((p) => /socket/.test(p.name));
+    assert(ball && sock, asm.parts.map((p) => p.name).join(', '));
+    const at = (p) => { const w = p.wallPos, th = p.wallRot, c = Math.cos(th), sn = Math.sin(th); const o = new Float32Array(p.positions.length);
+      for (let k = 0; k < o.length; k += 3) { const x = p.positions[k], y = p.positions[k + 1], z = p.positions[k + 2]; o[k] = x + w[0]; o[k + 1] = y * c - z * sn + w[1]; o[k + 2] = y * sn + z * c + w[2]; } return o; };
+    const M = (pos, idx) => { const me = new wasm.Mesh({ numProp: 3, vertProperties: pos, triVerts: idx }); me.merge(); return new wasm.Manifold(me); };
+    const B = M(at(ball), ball.indices), So = M(at(sock), sock.indices);
+    assert(B.decompose().length === 1, 'ball part whole');
+    assert(clash(B, So) < 0.05, 'ball sits in the cup');
+    // it can't fall out: pulled 2 mm out of the cup it hits the fingers' lip
+    const out = B.translate([0, 0, -2]);
+    assert(clash(out, So) > 1, 'held by the fingers');
+    const bb = M(ball.positions, ball.indices).boundingBox();
+    assert(bb.min[2] > -0.01 && bb.max[0] - bb.min[0] <= 270, 'prints base down');
+    for (const m of [B, So, out]) m.delete();
+  });
+}
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');
