@@ -414,7 +414,7 @@ function renderItems() {
       }
       own.append(selectRow('Holding', [['wrap', 'Full wrap (slides in)'], ['snap', 'Snap in']], it.hold ?? 'wrap', (v) => { it.hold = v; schedule(); }));
       if (it.level === 1 && mountSel.value === 'wall' && (it.screws === 'outside' || it.screws === 'plate')) {
-        own.append(selectRow('Ears or plate on', [['y', 'Top and bottom'], ['x', 'Left and right'], ['top', 'Top only']], it.earAxis ?? 'y', (v) => { it.earAxis = v; schedule(); }));
+        own.append(selectRow('Ears or plate on', [['y', 'Top and bottom'], ['x', 'Left and right'], ['top', 'Top only (4 screws)']], it.earAxis ?? 'y', (v) => { it.earAxis = v; schedule(); }));
       }
       card.append(own);
     }

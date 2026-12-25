@@ -911,12 +911,12 @@ function ballPart(wasm, kind, patterns, keep) {
   } else if (kind === 'plate') {
     baseT = 5;
     base = keep(keep(keep(CrossSection.square([22, 22])).offset(4, 'Round', 2, 32)).extrude(baseT)).translate([-11, -11, 0]);
-    for (const [x, y] of [[-9.5, -9.5], [9.5, 9.5]]) {
+    for (const [x, y] of [[-9.5, -9.5], [9.5, -9.5], [-9.5, 9.5], [9.5, 9.5]]) {
       cuts.push(keep(Manifold.cylinder(baseT + 2, 2, 2, 32).translate([x, y, -1])));
       cuts.push(keep(Manifold.cylinder(1.76, 2, 3.75, 32).translate([x, y, baseT - 1.75])));
     }
     name = '17 mm ball on a 30 mm wall plate';
-    note = 'The ball’s 30 × 30 mm wall plate takes two #6 or M3.5 flat-head screws, at opposite corners.';
+    note = 'The ball’s 30 × 30 mm wall plate takes four #6 or M3.5 flat-head screws, one in each corner.';
   } else {
     baseT = 12;
     base = keep(Manifold.cylinder(baseT, 13, 13, 64));

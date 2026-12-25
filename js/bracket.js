@@ -157,11 +157,24 @@ export function buildBracket(wasm, placed, options = {}) {
     const holes = [];
     const earLen = Math.max(12, o.headD / 2 + 8);
     const earW = Math.max(16, o.headD + 7);
+    // two spots along an edge, as far apart as fits but never so close that the screw heads meet
+    const pairAlong = (/** @type {number} */ a, /** @type {number} */ b) => {
+      const half = Math.max((b - a) / 2 - earW / 2 - 2, (o.headD + 3) / 2);
+      return [(a + b) / 2 - half, (a + b) / 2 + half];
+    };
+    // four spots along one edge, when only that edge carries screws
+    const fourAlong = (/** @type {number} */ a, /** @type {number} */ b) => {
+      const [p0, p1] = pairAlong(a, b);
+      const step = Math.max((p1 - p0) / 3, o.headD + 3);
+      const mid = (a + b) / 2;
+      return [mid - 1.5 * step, mid - 0.5 * step, mid + 0.5 * step, mid + 1.5 * step];
+    };
     if (o.screws === 'outside') {
       if (earAxis === 'x') {
         for (const sgn of [-1, 1]) {
           const xe = sgn < 0 ? ox0 : ox1;
-          for (const yc of lenY > earW * 2 + 6 ? [oy0 + earW / 2 + 2, oy1 - earW / 2 - 2] : [(oy0 + oy1) / 2]) {
+          // always two ears per side, so the bracket has four screws and can't twist
+          for (const yc of pairAlong(oy0, oy1)) {
             const xa = sgn < 0 ? xe - earLen : xe - 4, xb = sgn < 0 ? xe + 4 : xe + earLen;
             solids.push(rbox(xa, yc - earW / 2, xb, yc + earW / 2, 0, o.plate, earW / 2 - 0.5));
             holes.push([xe + sgn * (earLen - earW / 2), yc]);
@@ -170,7 +183,7 @@ export function buildBracket(wasm, placed, options = {}) {
       } else {
         for (const sgn of ySides) {
           const ye = sgn < 0 ? oy0 : oy1;
-          for (const xc of lenX > earW * 2 + 6 ? [ox0 + earW / 2 + 2, ox1 - earW / 2 - 2] : [(ox0 + ox1) / 2]) {
+          for (const xc of (ySides.length === 1 ? fourAlong(ox0, ox1) : pairAlong(ox0, ox1))) {
             const ya = sgn < 0 ? ye - earLen : ye - 4, yb = sgn < 0 ? ye + 4 : ye + earLen;
             solids.push(rbox(xc - earW / 2, ya, xc + earW / 2, yb, 0, o.plate, earW / 2 - 0.5));
             holes.push([xc, ye + sgn * (earLen - earW / 2)]);
@@ -183,12 +196,15 @@ export function buildBracket(wasm, placed, options = {}) {
       const slot = 6;
       if (earAxis === 'x') {
         for (const x of [(px0 + ox0) / 2, (px1 + ox1) / 2]) {
-          for (const y of lenY > 40 ? [oy0 + (oy1 - oy0) * 0.25, oy0 + (oy1 - oy0) * 0.75] : [(oy0 + oy1) / 2]) holes.push([x, y, 0]);
+          for (const y of [oy0 + (oy1 - oy0) * 0.25, oy0 + (oy1 - oy0) * 0.75]) holes.push([x, y, 0]);
         }
       } else {
         for (const sgn of ySides) {
           const y = sgn < 0 ? (py0 + oy0) / 2 : (py1 + oy1) / 2;
-          for (const x of lenX > 40 ? [ox0 + (ox1 - ox0) * 0.22, ox0 + (ox1 - ox0) * 0.78] : [(ox0 + ox1) / 2]) holes.push([x, y, slot]);
+          const xs = ySides.length === 1
+            ? [0.12, 0.37, 0.63, 0.88].map((f) => ox0 + (ox1 - ox0) * f)
+            : [ox0 + (ox1 - ox0) * 0.22, ox0 + (ox1 - ox0) * 0.78];
+          for (const x of xs) holes.push([x, y, ySides.length === 1 ? 0 : slot]);
         }
       }
     }

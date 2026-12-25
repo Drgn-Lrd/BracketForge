@@ -413,6 +413,21 @@ for (const ballBase of ['tripod', 'plate', 'vesa']) {
     for (const m of [B, So, out]) m.delete();
   });
 }
+test('every wall bracket gets at least 4 screw holes, spaced apart (2 can twist)', () => {
+  const bad = [];
+  for (const d of [...PRESETS, customDevice()]) for (const screws of ['hidden', 'inside', 'outside', 'plate']) for (const earAxis of ['y', 'x', 'top']) {
+    if ((screws === 'hidden' || screws === 'inside') && earAxis !== 'y') continue;
+    const r = buildBracket(wasm, place(d, { wallFace: d.wallFace, downFace: d.downFace, z0: 4 }), { screws, earAxis, hold: 'wrap' });
+    const h = r.holes;
+    let close = false;
+    for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (Math.hypot(h[i][0] - h[j][0], h[i][1] - h[j][1]) < 9) close = true;
+    if (h.length < 4 || close) bad.push(`${d.id} ${screws} ${earAxis}: ${h.length}${close ? ' (too close)' : ''}`);
+  }
+  assert(!bad.length, bad.join('; '));
+  const S = byId('glinet-slate7');
+  const ballAsm = buildLayout(wasm, [dev(S, { level: 1 })], { mount: 'ball', ballMake: true, ballBase: 'plate' });
+  assert(ballAsm.notes.some((n) => /four #6/.test(n)), 'ball wall plate has 4 screws');
+});
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');
