@@ -109,26 +109,49 @@
     <section>
       <h2>Bracket</h2>
       <div class="form">
-        <fieldset class="choice">
-          <legend>Screws</legend>
+        <label>Mount on
+          <select id="mount" class="mk-input">
+            <option value="wall">The wall</option>
+            <option value="arm">A VESA arm or mount plate</option>
+            <option value="monitor">The back of a monitor (standoff X)</option>
+          </select>
+        </label>
+        <label id="mount-pattern-row" hidden>VESA pattern
+          <select id="mount-pattern" class="mk-input">
+            <option value="100">100 mm</option>
+            <option value="75">75 mm</option>
+            <option value="75,100">75 and 100 mm (arm only)</option>
+          </select>
+        </label>
+        <div id="standoff-rows" class="form" hidden>
+          <p class="small mk-muted">How far each corner of the X stands off the monitor, as you look at the monitor’s back.</p>
+          <div class="row2">
+            <label>Top left <output id="o-so-tl"></output><input id="so-tl" type="range" min="0" max="60" step="1" value="10"></label>
+            <label>Top right <output id="o-so-tr"></output><input id="so-tr" type="range" min="0" max="60" step="1" value="10"></label>
+            <label>Bottom left <output id="o-so-bl"></output><input id="so-bl" type="range" min="0" max="60" step="1" value="10"></label>
+            <label>Bottom right <output id="o-so-br"></output><input id="so-br" type="range" min="0" max="60" step="1" value="10"></label>
+          </div>
+        </div>
+        <fieldset class="choice wall-only">
+          <legend>Screws (first device; each added device has its own)</legend>
           <label><input type="radio" name="screws" value="hidden" checked> Hidden under the device, on bars</label>
           <label><input type="radio" name="screws" value="inside"> Round ears inside, under the device</label>
           <label><input type="radio" name="screws" value="outside"> Ears outside</label>
           <label><input type="radio" name="screws" value="plate"> Solid plate past the device</label>
         </fieldset>
         <fieldset class="choice">
-          <legend>Holding</legend>
+          <legend>Holding (first device)</legend>
           <label><input type="radio" name="hold" value="wrap" checked> Full wrap (slides in from the top)</label>
           <label><input type="radio" name="hold" value="snap"> Snap in</label>
         </fieldset>
-        <label>Ears or plate on
+        <label class="wall-only">Ears or plate on
           <select id="ear-axis" class="mk-input">
             <option value="y">Top and bottom</option>
             <option value="x">Left and right</option>
             <option value="top">Top only (2 screws)</option>
           </select>
         </label>
-        <label>Screw
+        <label class="wall-only">Screw
           <select id="screw" class="mk-input"></select>
         </label>
       </div>

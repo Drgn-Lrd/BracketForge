@@ -228,7 +228,9 @@ const levelOf = (g) => (g === 0 ? 1 : state.items[g - 1].level);
 function addItem(how) {
   const slate = PRESETS.find((d) => d.id === 'glinet-slate7') ?? PRESETS[0];
   const device = cloneDevice(slate);
-  const base = { kind: 'device', device, wallFace: device.wallFace, downFace: device.downFace, gap: 20, dx: 0, dy: 0, patterns: '75,100' };
+  const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
+  const base = { kind: 'device', device, wallFace: device.wallFace, downFace: device.downFace, gap: 20, dx: 0, dy: 0, patterns: '75,100',
+    screws: radio('screws'), hold: radio('hold'), earAxis: /** @type {HTMLSelectElement} */ ($('ear-axis')).value, bars: '2' };
   if (how === 'beside') {
     let last = 0;
     state.items.forEach((it, k) => { if (it.level === 1) last = k + 1; });
@@ -282,7 +284,7 @@ function layoutItems() {
     out.push({
       kind: it.kind, device: it.device, patterns: patternsText(it.patterns ?? '75,100'), wallFace: it.wallFace, downFace: it.downFace,
       level: it.level, on: it.on, next: it.next, side: it.side, align: it.align, alignY: it.alignY, gap: it.gap, dx: it.dx, dy: it.dy,
-      attach: it.attach ?? 'snap', slide: it.slide ?? 'down',
+      attach: it.attach ?? 'snap', slide: it.slide ?? 'down', screws: it.screws, hold: it.hold, earAxis: it.earAxis, bars: it.bars === 'solid' ? 'solid' : Number(it.bars ?? 2),
     });
   }
   return out;
@@ -313,6 +315,42 @@ function rangeRow(label, min, max, value, on) {
   const r = /** @type {HTMLInputElement} */ (el('input', { type: 'range', min: String(min), max: String(max), step: '1', value: String(value) }));
   r.addEventListener('input', () => { out.textContent = `${r.value} mm`; on(parseFloat(r.value)); schedule(); });
   return el('label', {}, [label + ' ', out, r]);
+}
+
+/**
+ * Move item g (with everything stacked on it) to sit right after item j and whatever already goes with j, so the
+ * list reads in the order things sit. Layout numbers: 0 is the first device, item k is number k + 1.
+ * @param {number} g @param {number} j
+ */
+function moveAfter(g, j) {
+  const n = state.items.length;
+  /** is k stacked (directly or further out) on root? */
+  const under = (/** @type {number} */ k, /** @type {number} */ root) => {
+    let it = state.items[k - 1];
+    for (let guard = 0; guard < n + 1 && it.level > 1 && it.on != null; guard++) {
+      if (it.on === root) return true;
+      if (it.on === 0) return false;
+      it = state.items[it.on - 1];
+    }
+    return false;
+  };
+  const block = [g];
+  for (let k = 1; k <= n; k++) if (k !== g && under(k, g)) block.push(k);
+  const rest = [];
+  for (let k = 1; k <= n; k++) if (!block.includes(k)) rest.push(k);
+  // after j, then past anything stacked on j
+  let at = j === 0 ? 0 : rest.indexOf(j) + 1;
+  while (at < rest.length && under(rest[at], j)) at++;
+  const order = [...rest.slice(0, at), ...block, ...rest.slice(at)];
+  if (order.every((k, i) => k === i + 1)) return;
+  const map = new Map([[0, 0]]);
+  order.forEach((k, i) => map.set(k, i + 1));
+  const items = order.map((k) => state.items[k - 1]);
+  for (const it of items) {
+    if (it.on != null) it.on = map.get(it.on) ?? 0;
+    if (it.next != null) it.next = map.get(it.next) ?? null;
+  }
+  state.items = items;
 }
 
 function renderItems() {
@@ -368,6 +406,19 @@ function renderItems() {
       }
     }
 
+    // its own bracket settings
+    if (it.kind === 'device') {
+      const own = el('div', { class: 'row2' });
+      if (it.level === 1 && mountSel.value === 'wall') {
+        own.append(selectRow('Screws', [['hidden', 'Hidden, on bars'], ['inside', 'Round ears inside'], ['outside', 'Ears outside'], ['plate', 'Solid plate past it']], it.screws ?? 'hidden', (v) => { it.screws = v; renderItems(); schedule(); }));
+      }
+      own.append(selectRow('Holding', [['wrap', 'Full wrap (slides in)'], ['snap', 'Snap in']], it.hold ?? 'wrap', (v) => { it.hold = v; schedule(); }));
+      if (it.level === 1 && mountSel.value === 'wall' && (it.screws === 'outside' || it.screws === 'plate')) {
+        own.append(selectRow('Ears or plate on', [['y', 'Top and bottom'], ['x', 'Left and right'], ['top', 'Top only']], it.earAxis ?? 'y', (v) => { it.earAxis = v; schedule(); }));
+      }
+      card.append(own);
+    }
+
     // where it goes
     /** @type {[string, string][]} */
     const where = [];
@@ -382,20 +433,34 @@ function renderItems() {
       if (kind === 'wall') { it.level = 1; it.on = null; it.next = j; }
       else if (kind === 'on') { it.level = levelOf(j) + 1; it.on = j; it.next = null; it.align = 'center'; it.alignY = 'start'; }
       else { it.level = levelOf(j); it.on = state.items[j - 1].on; it.next = j; it.align = 'start'; }
+      if (it.level === 1 && it.kind === 'vesa') { it.kind = 'device'; }
       // anything stacked on this one sits one level further out
       const relevel = (/** @type {number} */ b) => state.items.forEach((s, m) => { if (s.level > 1 && s.on === b) { s.level = levelOf(b) + 1; relevel(m + 1); } });
       relevel(g);
-      if (it.level === 1 && it.kind === 'vesa') { it.kind = 'device'; }
+      // keep the list in the order things sit: right after what it goes beside or on
+      moveAfter(g, j);
       renderItems();
       schedule();
     }));
-    const row = el('div', { class: 'row2' });
-    if (it.next != null) {
+    const lineUp = (/** @type {HTMLElement} */ host) => {
+      const row = el('div', { class: 'row2' });
       row.append(selectRow('Side', [['right', 'To the right'], ['left', 'To the left'], ['above', 'Above'], ['below', 'Below']], it.side ?? 'right', (v) => { it.side = v; renderItems(); schedule(); }));
       const lr = it.side === 'right' || it.side === 'left' || !it.side;
       row.append(selectRow('Line up', lr ? [['start', 'Bottoms'], ['center', 'Centers'], ['end', 'Tops']] : [['start', 'Left sides'], ['center', 'Centers'], ['end', 'Right sides']], it.align ?? 'start', (v) => { it.align = v; schedule(); }));
-      card.append(row, rangeRow('Gap', 0, 80, it.gap ?? 10, (v) => { it.gap = v; }));
+      host.append(row, rangeRow('Gap', 0, 80, it.gap ?? 10, (v) => { it.gap = v; }));
+    };
+    if (it.next != null && it.level === 1) {
+      // on the wall beside another: the gap between them is its own section, ahead of the device
+      const join = el('div', { class: 'item join' });
+      join.append(el('div', { class: 'item-head' }, [el('span', {}, [`Between ${itemName(it.next)} and ${itemName(g)}`])]));
+      lineUp(join);
+      join.append(selectRow('Joined by', [['1', '1 bar'], ['2', '2 bars'], ['3', '3 bars'], ['solid', 'Solid across the gap']], String(it.bars ?? '2'), (v) => { it.bars = v; schedule(); }));
+      join.append(el('p', { class: 'small mk-muted' }, ['Bars leave the rest of the gap open for air and cords.']));
+      box.append(join);
+    } else if (it.next != null) {
+      lineUp(card);
     } else {
+      const row = el('div', { class: 'row2' });
       row.append(selectRow('Line up across', [['start', 'Left sides'], ['center', 'Centers'], ['end', 'Right sides']], it.align ?? 'center', (v) => { it.align = v; schedule(); }));
       row.append(selectRow('Line up up and down', [['start', 'Bottoms'], ['center', 'Centers'], ['end', 'Tops']], it.alignY ?? 'start', (v) => { it.alignY = v; schedule(); }));
       card.append(row);
@@ -427,6 +492,23 @@ for (const id of sliders) {
   inp.addEventListener('input', () => { show(); schedule(); });
 }
 
+// ---------- mount: the wall, a VESA arm, or a monitor's back with a standoff X
+const mountSel = /** @type {HTMLSelectElement} */ ($('mount'));
+function showMount() {
+  const m = mountSel.value;
+  $('mount-pattern-row').hidden = m === 'wall';
+  $('standoff-rows').hidden = m !== 'monitor';
+  for (const e of document.querySelectorAll('.wall-only')) /** @type {HTMLElement} */ (e).hidden = m !== 'wall';
+}
+mountSel.addEventListener('change', () => { showMount(); renderItems(); schedule(); });
+$('mount-pattern').addEventListener('change', schedule);
+for (const id of ['so-tl', 'so-tr', 'so-bl', 'so-br']) {
+  const inp = /** @type {HTMLInputElement} */ ($(id));
+  const show = () => { $('o-' + id).textContent = `${inp.value} mm`; };
+  show();
+  inp.addEventListener('input', () => { show(); schedule(); });
+}
+
 function options() {
   const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
   const num = (/** @type {string} */ id) => parseFloat(/** @type {HTMLInputElement} */ ($(id)).value);
@@ -438,6 +520,9 @@ function options() {
     fit: num('fit'), wall: num('wall'), plate: num('plate'), lip: num('lip'), snap: num('snap'), margin: num('margin'),
     screwD: sc.screwD, headD: sc.headD,
     ventWindows: /** @type {HTMLInputElement} */ ($('vent-windows')).checked,
+    mount: mountSel.value,
+    mountPattern: patternsText(/** @type {HTMLSelectElement} */ ($('mount-pattern')).value).filter((p, _, all) => mountSel.value !== 'monitor' || p === Math.max(...all)),
+    standoffs: { tl: num('so-tl'), tr: num('so-tr'), bl: num('so-bl'), br: num('so-br') },
   };
 }
 
@@ -541,7 +626,8 @@ function showResult(asm, o) {
   });
   const sc = SCREWS[/** @type {keyof typeof SCREWS} */ (state.screw)];
   const holes = asm.base.holes?.length ?? 0;
-  li('ok', `${holes} wall screws, ${sc.label}.${(o.screws === 'hidden' || o.screws === 'inside') && !state.vesaWall ? ' Screw the bracket up first; the device covers the screws.' : ''}`);
+  if (o.mount === 'wall' || state.vesaWall) li('ok', `${holes} wall screws, ${sc.label}.${(o.screws === 'hidden' || o.screws === 'inside') && !state.vesaWall ? ' Screw the bracket up first; the device covers the screws.' : ''}`);
+  else li('ok', `${holes} M4 holes on the VESA ${(o.mountPattern ?? []).join(' and ')} pattern.`);
   for (const n of asm.notes) li('wip', n);
 }
 
@@ -570,7 +656,7 @@ $('btn-export').addEventListener('click', async () => {
 // ---------- keep settings across a page reload (inside a Claude artifact)
 function snapshotState() {
   const vals = {};
-  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
+  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
   const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
   return { preset: presetSel.value, vesaWall: state.vesaWall, items: state.items, device: state.device, wallFace: state.wallFace, downFace: state.downFace, screw: state.screw, vals, screws: radio('screws'), hold: radio('hold') };
 }
@@ -599,11 +685,12 @@ try { hot?.snapshot?.(snapshotState); } catch { /* not in an artifact */ }
 
 // ---------- start
 fillDevice();
+showMount();
 renderItems();
 applyTheme();
 if (hot?.ready) {
   try {
-    hot.ready((/** @type {any} */ data) => { restoreState(data); fillDevice(); renderItems(); schedule(); });
+    hot.ready((/** @type {any} */ data) => { restoreState(data); fillDevice(); showMount(); renderItems(); schedule(); });
   } catch { /* ignore */ }
 }
 $('busy').hidden = false;

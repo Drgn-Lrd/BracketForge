@@ -49,6 +49,7 @@ import { buildBracket, DEFAULTS, CLIP_GAP } from './bracket.js';
  * @property {Float32Array} positions in its own print frame (z = 0 on the bed)
  * @property {Uint32Array} indices
  * @property {number} lift how far up from the wall it sits when mounted
+ * @property {boolean} [flip] turned over when mounted: on the wall its z runs from lift back toward the wall
  */
 
 /**
@@ -198,12 +199,12 @@ function holdsFor(ids, rects, items, o) {
   for (const i of ids) {
     const r = /** @type {number[]} */ (rects.get(i));
     const slide = r[3] - r[1];
-    const blocked = o.hold === 'wrap' && ids.some((j) => {
+    const blocked = (items[i].hold ?? o.hold) === 'wrap' && ids.some((j) => {
       if (j === i) return false;
       const q = /** @type {number[]} */ (rects.get(j));
       return q[1] >= r[3] - 0.5 && q[1] - r[3] < slide && q[0] < r[2] - 3 && r[0] < q[2] - 3;
     });
-    hold.set(i, blocked ? 'snap' : o.hold);
+    hold.set(i, blocked ? 'snap' : items[i].hold ?? o.hold);
   }
   return hold;
 }
@@ -462,7 +463,7 @@ export function buildLayout(wasm, items0, options = {}) {
     const rects = new Map();
     layOut(items, o, () => null, null, rects, notes);
     const hold1 = holdsFor(wallIds, rects, items, o);
-    if ([...hold1.values()].some((h) => h !== o.hold)) notes.push('A device with another one right above its top end snaps in, since it can’t slide in from the top there.');
+    if (wallIds.some((i) => hold1.get(i) !== (items[i].hold ?? o.hold))) notes.push('A device with another one right above its top end snaps in, since it can’t slide in from the top there.');
     const single = wallIds.length === 1;
 
     /** @type {Map<number, Placed>} */
@@ -572,7 +573,8 @@ export function buildLayout(wasm, items0, options = {}) {
       const r = /** @type {number[]} */ (rects.get(i));
       const P = place(/** @type {Device} */ (it.device), { wallFace: /** @type {Face} */ (it.wallFace), downFace: /** @type {Face} */ (it.downFace), z0: o.plate, x: rcx(r), y: rcy(r) });
       placed.set(i, P);
-      const bo = { ...o, hold: /** @type {'wrap'|'snap'} */ (hold1.get(i)) };
+      const mounted = o.mount && o.mount !== 'wall';
+      const bo = { ...o, hold: /** @type {'wrap'|'snap'} */ (hold1.get(i)), screws: mounted ? 'frame' : it.screws ?? o.screws, earAxis: it.earAxis ?? o.earAxis };
       const res = cradleFor(i, P, bo, 0, single || i === wallIds[0] ? '' : `${shortName(it)}: `);
       cradles.push(res);
       if (i === wallIds[0]) base0 = res;
@@ -588,22 +590,42 @@ export function buildLayout(wasm, items0, options = {}) {
       holes = base0.holes;
     } else {
       const outers = cradles.map((c) => c.info.outer);
-      const shared = sharedPlate(wasm, cradles, outers, o, keep);
+      // how each declared pair is joined: 1, 2 or 3 bars, or solid across the gap
+      /** @type {Map<string, number|'solid'>} */
+      const joins = new Map();
+      wallIds.forEach((i, a) => {
+        const it = items[i];
+        if (it.next == null) return;
+        const b = wallIds.indexOf(it.next);
+        if (b >= 0) joins.set(`${Math.min(a, b)}-${Math.max(a, b)}`, it.bars ?? 2);
+      });
+      const shared = sharedPlate(wasm, cradles, outers, o, keep, joins);
       notes.push(...shared.notes);
       wallPart = { name: `${wallIds.map((i) => shortName(items[i])).join(' and ')} wall plate`, positions: shared.positions, indices: shared.indices, lift: 0 };
       holes = shared.holes;
+    }
+    /** @type {AssemblyPart[]} */
+    const behind = [];
+    let backZ = 0;
+    if (o.mount && o.mount !== 'wall') {
+      const outers = cradles.map((c) => c.info.outer);
+      const vm = vesaMount(wasm, wallPart, outers, o);
+      wallPart = { ...wallPart, name: wallPart.name.replace(/ wall (bracket|plate)$/, o.mount === 'arm' ? ' VESA mount' : ' monitor mount'), positions: vm.positions, indices: vm.indices };
+      holes = vm.holes;
+      notes.push(...vm.notes);
+      if (vm.standoff) { behind.push(vm.standoff); backZ = vm.backZ; }
     }
     checkNeighbours(items, placed, rects, notes);
     const wb = bounds2(wallPart.positions);
     const span = Math.max(wb.max[0] - wb.min[0], wb.max[1] - wb.min[1]);
     if (span > 270) notes.push(`The wall part is ${Math.round(span)} mm long, too big for a 270 mm bed in one piece; try smaller gaps or another arrangement.`);
 
-    const parts = [wallPart, ...topParts];
-    const min = [Infinity, Infinity, 0], max = [-Infinity, -Infinity, -Infinity];
+    const parts = [wallPart, ...topParts, ...behind];
+    const min = [Infinity, Infinity, backZ], max = [-Infinity, -Infinity, -Infinity];
     for (const p of parts) {
       const b = bounds2(p.positions);
       for (let k = 0; k < 2; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]); }
-      max[2] = Math.max(max[2], b.max[2] + p.lift);
+      if (!p.flip) max[2] = Math.max(max[2], b.max[2] + p.lift);
     }
     const order = [...placed.keys()].sort((a, b) => a - b);
     return {
@@ -615,6 +637,8 @@ export function buildLayout(wasm, items0, options = {}) {
       notes: [...new Set(notes)],
       min,
       max,
+      backZ,
+      rects: items.map((_, k) => rects.get(k) ?? null),
     };
   } finally {
     for (const t of trash) try { t.delete(); } catch { /* freed */ }
@@ -720,6 +744,85 @@ function vesaCuts(wasm, patterns, center, t, keep) {
 }
 
 /**
+ * Mount the wall part on VESA instead of the wall: an X of bars under the devices with a round pad at each corner of
+ * the VESA pattern (centered on the whole layout), countersunk for M4 screws from the device side. The wall screw
+ * holes are left out. For the back of a monitor it also makes a standoff X: the same X on its own, with a post of its
+ * own height at each corner, printed flat with the posts up.
+ * @param {any} wasm @param {{ positions: Float32Array, indices: Uint32Array }} wall @param {number[][]} outers
+ * @param {BracketOptions & { mount?: string, mountPattern?: number[], standoffs?: { tl: number, tr: number, bl: number, br: number } }} o
+ */
+function vesaMount(wasm, wall, outers, o) {
+  const { Manifold } = wasm;
+  const trash = [];
+  const keep = (/** @type {any} */ m) => (trash.push(m), m);
+  try {
+    const pats = o.mountPattern?.length ? o.mountPattern : [100];
+    const U = outers.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+    const cx = (U[0] + U[2]) / 2, cy = (U[1] + U[3]) / 2;
+    const big = Math.max(...pats) / 2;
+    const notes = [];
+    if (Math.min(U[2] - U[0], U[3] - U[1]) < 2 * big + 10) notes.push(`The VESA ${Math.max(...pats)} pattern reaches past the bracket on the short side, so its corner pads stick out a little there.`);
+    const W = 14, R = 9, t = o.plate;
+    const bar = (/** @type {number[]} */ a, /** @type {number[]} */ b, /** @type {number} */ th) =>
+      keep(Manifold.hull([keep(Manifold.cylinder(th, W / 2, W / 2, 24).translate([a[0], a[1], 0])), keep(Manifold.cylinder(th, W / 2, W / 2, 24).translate([b[0], b[1], 0]))]));
+    const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    // the X under the devices: center to each pattern corner, then on out to the edge of the layout where there's bracket
+    const inner = [keep(Manifold.cylinder(t, 14, 14, 32).translate([cx, cy, 0]))];
+    const outerBars = [];
+    for (const [sx, sy] of corners) {
+      const e = [cx + sx * big, cy + sy * big];
+      inner.push(bar([cx, cy], e, t));
+      for (const p of pats) inner.push(keep(Manifold.cylinder(t, R, R, 32).translate([cx + sx * p / 2, cy + sy * p / 2, 0])));
+      const reach = Math.min((sx > 0 ? U[2] - cx : cx - U[0]), (sy > 0 ? U[3] - cy : cy - U[1]));
+      if (reach > big) outerBars.push(bar(e, [cx + sx * reach, cy + sy * reach], t));
+    }
+    let x = keep(Manifold.union(inner));
+    if (outerBars.length) {
+      const onBracket = keep(Manifold.union(outers.map((r) => keep(Manifold.cube([r[2] - r[0], r[3] - r[1], t]).translate([r[0], r[1], 0])))));
+      x = keep(x.add(keep(keep(Manifold.union(outerBars)).intersect(onBracket))));
+    }
+    const holePts = pats.flatMap((p) => corners.map(([sx, sy]) => [cx + sx * p / 2, cy + sy * p / 2]));
+    const cuts = holePts.flatMap(([hx, hy]) => [
+      keep(Manifold.cylinder(t + 2, 2.25, 2.25, 32).translate([hx, hy, -1])),
+      keep(Manifold.cylinder(2.01, 2.25, 4.25, 32).translate([hx, hy, t - 2])),
+    ]);
+    let m = keep(toManifold(wasm, wall, keep).add(x));
+    m = keep(m.subtract(keep(Manifold.union(cuts))));
+    const out = { ...fromManifold(m), holes: holePts, notes, standoff: /** @type {AssemblyPart | null} */ (null), backZ: 0 };
+    if (o.mount === 'arm') {
+      notes.push(`The back mounts on a VESA ${pats.join(' or ')} arm or plate: M4 flat-head screws go in from the device side through the countersunk pads, with a nut behind the arm’s plate. Put the screws in before the device.`);
+      return out;
+    }
+    // ---- standoff X for the back of a monitor
+    const h = o.standoffs ?? { tl: 10, tr: 10, bl: 10, br: 10 };
+    const T = 5;
+    const sp = [];
+    const hOf = (/** @type {number} */ sx, /** @type {number} */ sy) => Math.max(0, sy > 0 ? (sx < 0 ? h.tl : h.tr) : (sx < 0 ? h.bl : h.br));
+    // print frame: plate on the bed, posts up; turned over onto the wall it is mirrored top to bottom, so build y mirrored
+    sp.push(keep(Manifold.cylinder(T, 14, 14, 32).translate([cx, -cy, 0])));
+    const hc = [];
+    for (const [sx, sy] of corners) {
+      const e = [cx + sx * big, -(cy + sy * big)];
+      sp.push(bar([cx, -cy], e, T));
+      sp.push(keep(Manifold.cylinder(T, R + 1, R + 1, 32).translate([e[0], e[1], 0])));
+      const hh = hOf(sx, sy);
+      if (hh > 0) sp.push(keep(Manifold.cylinder(hh, 6.5, 6.5, 32).translate([e[0], e[1], T - 0.01])));
+      hc.push(keep(Manifold.cylinder(T + hh + 2, 2.25, 2.25, 32).translate([e[0], e[1], -1])));
+    }
+    const sm = keep(keep(Manifold.union(sp)).subtract(keep(Manifold.union(hc))));
+    const so = fromManifold(sm);
+    const hmax = Math.max(...corners.map(([sx, sy]) => hOf(sx, sy)));
+    out.standoff = { name: `VESA ${big * 2} standoff X`, positions: so.positions, indices: so.indices, lift: 0, flip: true };
+    out.backZ = -(T + hmax);
+    const len = (/** @type {number} */ hh) => Math.ceil((t + T + hh + 8) / 2) * 2;
+    notes.push(`The standoff X goes between the mount and the monitor, posts toward the monitor. M4 flat-head screws go from the device side through the mount, the X and each post into the monitor: top left about ${len(hOf(-1, 1))} mm, top right ${len(hOf(1, 1))} mm, bottom left ${len(hOf(-1, -1))} mm, bottom right ${len(hOf(1, -1))} mm long, with about 8 mm going into the monitor. Put the screws in before the device.`);
+    return out;
+  } finally {
+    for (const z of trash) try { z.delete(); } catch { /* freed */ }
+  }
+}
+
+/**
  * A flat VESA plate: M4 clearance holes on each pattern, hex pockets for M4 nuts on the
  * back (the side that prints on the bed), and countersunk holes for the post screws.
  * @param {any} wasm @param {number[]} rect @param {number[]} patterns @param {number[]} center
@@ -786,7 +889,7 @@ function wallVesa(wasm, patterns, o) {
  * @param {any} wasm @param {{ positions: Float32Array, indices: Uint32Array }[]} cradles
  * @param {number[][]} outers each cradle's outer edges @param {BracketOptions} o @param {(m: any) => any} keep
  */
-function sharedPlate(wasm, cradles, outers, o, keep) {
+function sharedPlate(wasm, cradles, outers, o, keep, joins = new Map()) {
   const { Manifold } = wasm;
   const notes = [];
   const inside = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number[]} */ r) => x > r[0] - 1 && x < r[2] + 1 && y > r[1] - 1 && y < r[3] + 1;
@@ -822,17 +925,27 @@ function sharedPlate(wasm, cradles, outers, o, keep) {
     const ox = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), oy = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
     /** @type {number[][]} */
     const add = [];
+    const want = joins.get(`${i}-${j}`) ?? 2;
+    /** centers for n bars along [s0, s1], or the whole span for a solid join */
+    const spots = (/** @type {number} */ s0, /** @type {number} */ s1) => {
+      if (want === 'solid') return [[s0, s1]];
+      const n = Math.max(1, Math.min(Number(want) || 2, Math.floor((s1 - s0 + 4) / (W + 6))));
+      if (n === 1) return [[(s0 + s1) / 2 - W / 2, (s0 + s1) / 2 + W / 2]];
+      const a0 = s0 + W / 2 + 2, a1 = s1 - W / 2 - 2;
+      return Array.from({ length: n }, (_, k) => a0 + ((a1 - a0) * k) / (n - 1)).map((c) => [c - W / 2, c + W / 2]);
+    };
     if (ox > 8 && oy <= 0) {
       const [lo, hi] = a[1] < b[1] ? [a, b] : [b, a];
-      const x0 = Math.max(a[0], b[0]), x1 = Math.min(a[2], b[2]);
-      const at = ox < 2 * W + 10 ? [(x0 + x1) / 2] : [x0 + W / 2 + 2, x1 - W / 2 - 2];
-      for (const x of at) add.push([x - W / 2, lo[3] - 3, x + W / 2, hi[1] + 3]);
+      for (const [x0, x1] of spots(Math.max(a[0], b[0]), Math.min(a[2], b[2]))) add.push([x0, lo[3] - 3, x1, hi[1] + 3]);
     } else if (oy > 8 && ox <= 0) {
       const [lf, rt] = a[0] < b[0] ? [a, b] : [b, a];
-      const y0 = Math.max(a[1], b[1]), y1 = Math.min(a[3], b[3]);
-      const at = oy < 2 * W + 10 ? [(y0 + y1) / 2] : [y0 + W / 2 + 2, y1 - W / 2 - 2];
-      for (const y of at) add.push([lf[2] - 3, y - W / 2, rt[0] + 3, y + W / 2]);
+      for (const [y0, y1] of spots(Math.max(a[1], b[1]), Math.min(a[3], b[3]))) add.push([lf[2] - 3, y0, rt[0] + 3, y1]);
     }
+    // only neighbours: nothing else may sit in the gap, and the gap must be one a bar can span
+    const gapLen = ox > 8 ? Math.max(a[1], b[1]) - Math.min(a[3], b[3]) : Math.max(a[0], b[0]) - Math.min(a[2], b[2]);
+    if (gapLen > 90) continue;
+    const between = (/** @type {number[]} */ r) => outers.some((q, k) => k !== i && k !== j && r[0] < q[2] - 0.5 && q[0] < r[2] - 0.5 && r[1] < q[3] - 0.5 && q[1] < r[3] - 0.5);
+    if (add.some(between)) continue;
     for (const r of add) {
       if (r[2] - r[0] < 0.5 || r[3] - r[1] < 0.5) continue;
       solids.push(keep(Manifold.cube([r[2] - r[0], r[3] - r[1], o.plate]).translate([r[0], r[1], 0])));
@@ -840,6 +953,7 @@ function sharedPlate(wasm, cradles, outers, o, keep) {
     }
   }
   const part = keep(Manifold.union(solids));
-  notes.push(`Each device keeps its own bracket, screw holes and openings${bars ? `; ${bars} short bars join them, and the gaps between stay open for air and cords` : ''}.${trimmed ? ' Where an ear or plate edge would have reached over a neighbour’s bracket, it’s trimmed back.' : ''}`);
+  const solid = [...joins.values()].includes('solid');
+  notes.push(`Each device keeps its own bracket${o.mount && o.mount !== 'wall' ? ' and openings' : ', screw holes and openings'}${bars ? `; ${solid ? 'the joins you chose' : `${bars} short bars`} tie them together${solid ? '' : ', and the gaps between stay open for air and cords'}` : ''}.${trimmed ? ' Where an ear or plate edge would have reached over a neighbour’s bracket, it’s trimmed back.' : ''}`);
   return { ...fromManifold(part), holes, notes };
 }

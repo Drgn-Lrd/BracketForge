@@ -13,7 +13,7 @@
 
 /**
  * @typedef {object} BracketOptions
- * @property {'hidden'|'inside'|'outside'|'plate'|'none'} screws where the screws go: open frame with two bars under the device,
+ * @property {'hidden'|'inside'|'outside'|'plate'|'frame'|'none'} screws where the screws go: open frame with two bars under the device,
  *   round ears inside under the device on an open frame, ears outside, or a solid plate past the device
  * @property {'wrap'|'snap'} hold full wrap (slide in from the top) or snap in
  * @property {'auto'|'top'|'x'|'y'} earAxis where ears or the extended plate go: top (default), top and bottom (y), or left and right (x)
@@ -459,7 +459,7 @@ export function buildBracket(wasm, placed, options = {}) {
     }
     for (const [x0, y0, x1, y1] of o.windows ?? []) cut.push(box([x0, y0, -1], [x1, y1, o.plate + 1]));
     const ledge = 4;
-    if ((o.screws === 'inside' || o.screws === 'hidden') && cx1 - cx0 > 2 * ledge + 10 && cy1 - cy0 > 2 * ledge + 10) {
+    if ((o.screws === 'inside' || o.screws === 'hidden' || o.screws === 'frame') && cx1 - cx0 > 2 * ledge + 10 && cy1 - cy0 > 2 * ledge + 10) {
       cut.push(box([cx0 + ledge, cy0 + ledge, -1], [cx1 - ledge, cy1 - ledge, o.plate + 1]));
     }
 

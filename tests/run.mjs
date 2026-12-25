@@ -305,6 +305,48 @@ for (const screws of ['hidden', 'inside', 'outside']) {
     m.delete();
   });
 }
+const onePiece = (part) => { const me = new wasm.Mesh({ numProp: 3, vertProperties: part.positions, triVerts: part.indices }); me.merge(); const m = new wasm.Manifold(me); const n = m.decompose().length; m.delete(); return n === 1; };
+{
+  const S = byId('glinet-slate7'), G = byId('netgear-gs308'), C = byId('ugreen-cm953');
+  const w = (d, extra = {}) => dev(d, { level: 1, ...extra });
+  const nx = (next, side, align = 'start') => ({ next, side, align, gap: 20 });
+  const layouts = {
+    'square of 4': [w(S), w(S, nx(0, 'right')), w(S, nx(0, 'above')), w(S, nx(2, 'right'))],
+    '5 in a line': [w(G), w(G, nx(0, 'right')), w(G, nx(1, 'right')), w(G, nx(2, 'right')), w(G, nx(3, 'right'))],
+    '3 above 2 below': [w(G), w(G, nx(0, 'right')), w(G, nx(1, 'right')), w(G, nx(0, 'below')), w(G, nx(3, 'right'))],
+    '3 in a row with 1 above and 1 below': [w(G), w(G, nx(0, 'right')), w(G, nx(1, 'right')), w(C, nx(1, 'above', 'center')), w(C, nx(1, 'below', 'center'))],
+  };
+  for (const [nm, items] of Object.entries(layouts)) {
+    test(`wall layout: ${nm}`, () => {
+      const asm = buildLayout(wasm, items, { screws: 'hidden' });
+      assert(asm.placed.length === items.length, 'all placed');
+      assert(onePiece(asm.parts[0]), 'one piece');
+      assert(asm.base.holes.length === 4 * items.length, 'each device keeps its 4 holes: ' + asm.base.holes.length);
+      assert(!asm.notes.some((n) => /overlap/.test(n)), 'no overlaps');
+      if (nm === '5 in a line') assert(asm.notes.some((n) => /8 short bars/.test(n)), 'bars only between neighbours');
+    });
+  }
+}
+test('per-device screws and holding', () => {
+  const A = byId('ugreen-cm953'), B = byId('glinet-slate7');
+  const asm = buildLayout(wasm, [dev(A, { level: 1 }), dev(B, { level: 1, next: 0, side: 'right', align: 'start', gap: 20, screws: 'outside', hold: 'snap', bars: 'solid' })], { screws: 'hidden', hold: 'wrap' });
+  assert(asm.notes.some((n) => /^GL\.iNet Slate 7: Hook the bottom edge/.test(n)), 'Slate snaps in');
+  assert(asm.notes.some((n) => /joins you chose/.test(n)), 'solid join');
+  assert(onePiece(asm.parts[0]), 'one piece');
+});
+for (const mount of ['arm', 'monitor']) {
+  test(`VESA ${mount} mount`, () => {
+    const A = byId('ugreen-cm953');
+    const asm = buildLayout(wasm, [dev(A, { level: 1 })], { mount, mountPattern: [100], standoffs: { tl: 30, tr: 30, bl: 5, br: 5 } });
+    assert(asm.base.holes.length === 4, 'four VESA holes');
+    assert(onePiece(asm.parts[0]), 'mount in one piece');
+    if (mount === 'monitor') {
+      const x = asm.parts.find((p) => /standoff X/.test(p.name));
+      assert(x && x.flip && onePiece(x), 'standoff X');
+      assert(Math.abs(asm.backZ + 35) < 0.01, 'deepest post sets the monitor back: ' + asm.backZ);
+    } else assert(asm.parts.length === 1, 'no standoff on an arm');
+  });
+}
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');

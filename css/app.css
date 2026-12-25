@@ -83,3 +83,4 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .item-head { display: flex; align-items: center; gap: .4rem; font-weight: 600; font-size: .9rem; }
 .item-head span { flex: 1; }
 .item .x { padding: .2em .55em; }
+.item.join { background: transparent; border: 1px dashed var(--border); }
