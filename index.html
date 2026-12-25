@@ -86,6 +86,7 @@
     </section>
   </aside>
 
+  <div class="stage-col">
   <section class="stage">
     <div id="viewport" class="viewport"></div>
     <div class="view-bar" role="group" aria-label="View">
@@ -104,6 +105,17 @@
     </div>
     <div id="busy" class="busy" hidden><div class="busy-card mk-panel"><p>Loading the geometry engine…</p></div></div>
   </section>
+  <div class="split-bar mk-panel" role="group" aria-label="How the wall part prints">
+    <label>Wall part prints
+      <select id="split" class="mk-input">
+        <option value="full">Full size, in one piece</option>
+        <option value="lineup">Split, with line-up pieces between</option>
+        <option value="separate">Split into separate pieces</option>
+      </select>
+    </label>
+    <span id="split-note" class="small mk-muted"></span>
+  </div>
+  </div>
 
   <aside class="side mk-panel" aria-label="Bracket">
     <section>

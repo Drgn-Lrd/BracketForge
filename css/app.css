@@ -44,6 +44,10 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .feat .lbl input { flex: 1; }
 .feat .x { padding: .2em .55em; }
 
+.stage-col { display: grid; grid-template-rows: 1fr auto; gap: .5rem; min-height: 0; }
+.split-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; padding: .45rem .7rem; border-radius: 8px; }
+.split-bar label { display: flex; align-items: center; gap: .5rem; font-size: .88rem; }
+.split-bar select { width: auto; }
 .stage { position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); min-height: 300px; background: var(--viewport); }
 .viewport { position: absolute; inset: 0; }
 .viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
@@ -73,7 +77,8 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 @media (max-width: 1000px) {
   body { height: auto; overflow: auto; }
   .layout { grid-template-columns: 1fr; }
-  .stage { min-height: 60vh; order: -1; }
+  .stage-col { order: -1; }
+  .stage { min-height: 60vh; }
 }
 .form label.check { display: flex; align-items: center; gap: .45rem; color: var(--text); font-size: .9rem; }
 .form label.check input { accent-color: var(--accent); }

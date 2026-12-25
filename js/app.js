@@ -501,6 +501,7 @@ function showMount() {
   for (const e of document.querySelectorAll('.wall-only')) /** @type {HTMLElement} */ (e).hidden = m !== 'wall';
 }
 mountSel.addEventListener('change', () => { showMount(); renderItems(); schedule(); });
+$('split').addEventListener('change', schedule);
 $('mount-pattern').addEventListener('change', schedule);
 for (const id of ['so-tl', 'so-tr', 'so-bl', 'so-br']) {
   const inp = /** @type {HTMLInputElement} */ ($(id));
@@ -521,6 +522,7 @@ function options() {
     screwD: sc.screwD, headD: sc.headD,
     ventWindows: /** @type {HTMLInputElement} */ ($('vent-windows')).checked,
     mount: mountSel.value,
+    split: /** @type {HTMLSelectElement} */ ($('split')).value,
     mountPattern: patternsText(/** @type {HTMLSelectElement} */ ($('mount-pattern')).value).filter((p, _, all) => mountSel.value !== 'monitor' || p === Math.max(...all)),
     standoffs: { tl: num('so-tl'), tr: num('so-tr'), bl: num('so-bl'), br: num('so-br') },
   };
@@ -629,6 +631,15 @@ function showResult(asm, o) {
   if (o.mount === 'wall' || state.vesaWall) li('ok', `${holes} wall screws, ${sc.label}.${(o.screws === 'hidden' || o.screws === 'inside') && !state.vesaWall ? ' Screw the bracket up first; the device covers the screws.' : ''}`);
   else li('ok', `${holes} M4 holes on the VESA ${(o.mountPattern ?? []).join(' and ')} pattern.`);
   for (const n of asm.notes) li('wip', n);
+  // the split choice under the preview only matters with more than one device on the wall
+  const onWall = 1 + state.items.filter((it) => it.level === 1).length;
+  const bar = /** @type {HTMLElement} */ (document.querySelector('.split-bar'));
+  bar.hidden = onWall < 2 || state.vesaWall;
+  const wb = bounds(asm.parts[0].positions);
+  const big = Math.max(wb.max[0] - wb.min[0], wb.max[1] - wb.min[1]);
+  $('split-note').textContent = o.split === 'full' || o.mount !== 'wall'
+    ? `${Math.round(big)} mm across${big > BED.bedX ? ', too big for the 270 mm bed' : ', fits the bed'}.`
+    : `${onWall} pieces, one per device.`;
 }
 
 $('btn-export').addEventListener('click', async () => {
@@ -656,7 +667,7 @@ $('btn-export').addEventListener('click', async () => {
 // ---------- keep settings across a page reload (inside a Claude artifact)
 function snapshotState() {
   const vals = {};
-  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
+  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern, #split')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
   const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
   return { preset: presetSel.value, vesaWall: state.vesaWall, items: state.items, device: state.device, wallFace: state.wallFace, downFace: state.downFace, screw: state.screw, vals, screws: radio('screws'), hold: radio('hold') };
 }

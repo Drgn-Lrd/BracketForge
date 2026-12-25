@@ -334,6 +334,24 @@ test('per-device screws and holding', () => {
   assert(asm.notes.some((n) => /joins you chose/.test(n)), 'solid join');
   assert(onePiece(asm.parts[0]), 'one piece');
 });
+for (const split of ['separate', 'lineup']) {
+  test(`square of 4 split (${split}): one piece per device, none overlapping`, () => {
+    const S = byId('glinet-slate7');
+    const w = (extra = {}) => dev(S, { level: 1, ...extra });
+    const nx = (next, side) => ({ next, side, align: 'start', gap: 20 });
+    for (const screws of ['hidden', 'plate']) {
+      const asm = buildLayout(wasm, [w(), w(nx(0, 'right')), w(nx(0, 'above')), w(nx(2, 'right'))], { split, screws, earAxis: 'x' });
+      const wall = asm.parts.filter((p) => /wall bracket/.test(p.name));
+      assert(wall.length === 4, 'four pieces');
+      assert(asm.base.holes.length === 16, 'every piece keeps its holes');
+      const ms = wall.map((p) => { const me = new wasm.Mesh({ numProp: 3, vertProperties: p.positions, triVerts: p.indices }); me.merge(); return new wasm.Manifold(me); });
+      for (const m of ms) assert(m.decompose().length === 1, 'piece whole');
+      for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) assert(clash(ms[a], ms[b]) < 0.05, `pieces ${a} and ${b} overlap (${screws})`);
+      if (split === 'lineup') assert(wall[0].positions.length > 0 && asm.notes.some((n) => /tongue with a peg/.test(n)), 'line-up note');
+      for (const m of ms) { const bb = m.boundingBox(); assert(bb.max[0] - bb.min[0] <= 270 && bb.max[1] - bb.min[1] <= 270, 'each fits the bed'); m.delete(); }
+    }
+  });
+}
 for (const mount of ['arm', 'monitor']) {
   test(`VESA ${mount} mount`, () => {
     const A = byId('ugreen-cm953');

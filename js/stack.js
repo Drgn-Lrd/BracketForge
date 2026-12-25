@@ -585,6 +585,8 @@ export function buildLayout(wasm, items0, options = {}) {
     let wallPart;
     /** @type {number[][]} */
     let holes;
+    /** @type {AssemblyPart[]} the other wall pieces, when the wall part is split */
+    const splitParts = [];
     if (single) {
       wallPart = { name: `${shortName(items[wallIds[0]])} wall bracket`, positions: base0.positions, indices: base0.indices, lift: 0 };
       holes = base0.holes;
@@ -599,9 +601,17 @@ export function buildLayout(wasm, items0, options = {}) {
         const b = wallIds.indexOf(it.next);
         if (b >= 0) joins.set(`${Math.min(a, b)}-${Math.max(a, b)}`, it.bars ?? 2);
       });
-      const shared = sharedPlate(wasm, cradles, outers, o, keep, joins);
+      const mounted = o.mount && o.mount !== 'wall';
+      const split = mounted ? 'full' : o.split ?? 'full';
+      if (mounted && o.split && o.split !== 'full') notes.push('A VESA mount stays in one piece, since its X ties the brackets together.');
+      const shared = sharedPlate(wasm, cradles, outers, o, keep, joins, split);
       notes.push(...shared.notes);
-      wallPart = { name: `${wallIds.map((i) => shortName(items[i])).join(' and ')} wall plate`, positions: shared.positions, indices: shared.indices, lift: 0 };
+      if (shared.parts.length === 1) {
+        wallPart = { name: `${wallIds.map((i) => shortName(items[i])).join(' and ')} wall plate`, positions: shared.parts[0].positions, indices: shared.parts[0].indices, lift: 0 };
+      } else {
+        wallPart = { name: `${shortName(items[wallIds[0]])} wall bracket`, positions: shared.parts[0].positions, indices: shared.parts[0].indices, lift: 0 };
+        for (let k = 1; k < shared.parts.length; k++) splitParts.push({ name: `${shortName(items[wallIds[k]])} wall bracket`, positions: shared.parts[k].positions, indices: shared.parts[k].indices, lift: 0 });
+      }
       holes = shared.holes;
     }
     /** @type {AssemblyPart[]} */
@@ -618,9 +628,9 @@ export function buildLayout(wasm, items0, options = {}) {
     checkNeighbours(items, placed, rects, notes);
     const wb = bounds2(wallPart.positions);
     const span = Math.max(wb.max[0] - wb.min[0], wb.max[1] - wb.min[1]);
-    if (span > 270) notes.push(`The wall part is ${Math.round(span)} mm long, too big for a 270 mm bed in one piece; try smaller gaps or another arrangement.`);
+    if (span > 270 && !splitParts.length) notes.push(`The wall part is ${Math.round(span)} mm long, too big for a 270 mm bed in one piece. Choosing a split under the preview prints each device’s bracket on its own.`);
 
-    const parts = [wallPart, ...topParts, ...behind];
+    const parts = [wallPart, ...splitParts, ...topParts, ...behind];
     const min = [Infinity, Infinity, backZ], max = [-Infinity, -Infinity, -Infinity];
     for (const p of parts) {
       const b = bounds2(p.positions);
@@ -889,37 +899,44 @@ function wallVesa(wasm, patterns, o) {
  * @param {any} wasm @param {{ positions: Float32Array, indices: Uint32Array }[]} cradles
  * @param {number[][]} outers each cradle's outer edges @param {BracketOptions} o @param {(m: any) => any} keep
  */
-function sharedPlate(wasm, cradles, outers, o, keep, joins = new Map()) {
+function sharedPlate(wasm, cradles, outers, o, keep, joins = new Map(), split = 'full') {
   const { Manifold } = wasm;
   const notes = [];
   const inside = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number[]} */ r) => x > r[0] - 1 && x < r[2] + 1 && y > r[1] - 1 && y < r[3] + 1;
+  const cube = (/** @type {number[]} */ p0, /** @type {number[]} */ p1) => keep(Manifold.cube([p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]).translate(p0));
+  // for split pieces: where piece i must stop toward each neighbour, the middle of the gap between them
+  const sep = (/** @type {number} */ i, /** @type {number} */ j) => {
+    const a = outers[i], b = outers[j];
+    if (b[0] >= a[2] - 0.5) return cube([(a[2] + b[0]) / 2, b[1] - 30, -100], [b[2] + 200, b[3] + 30, 300]);
+    if (b[2] <= a[0] + 0.5) return cube([b[0] - 200, b[1] - 30, -100], [(b[2] + a[0]) / 2, b[3] + 30, 300]);
+    if (b[1] >= a[3] - 0.5) return cube([b[0] - 30, (a[3] + b[1]) / 2, -100], [b[2] + 30, b[3] + 200, 300]);
+    if (b[3] <= a[1] + 0.5) return cube([b[0] - 30, b[1] - 200, -100], [b[2] + 30, (b[3] + a[1]) / 2, 300]);
+    return null;
+  };
   // each device keeps the bracket it would have on its own: its screw holes, open frame and vent windows. Only an
   // ear or plate edge that would reach over a neighbour's bracket is trimmed back, along with any hole in it.
   /** @type {any[]} */
-  const solids = [];
-  /** @type {number[][]} */
-  const holes = [];
+  const pieces = [];
+  /** @type {number[][][]} holes of each piece */
+  const pieceHoles = [];
   let trimmed = 0;
   cradles.forEach((c, i) => {
     let m = toManifold(wasm, c, keep);
     const others = outers.filter((_, j) => j !== i);
-    const cut = others.map((r) => keep(Manifold.cube([r[2] - r[0] + 1, r[3] - r[1] + 1, 400]).translate([r[0] - 0.5, r[1] - 0.5, -100])));
+    const cut = others.map((r) => cube([r[0] - 0.5, r[1] - 0.5, -100], [r[2] + 0.5, r[3] + 0.5, 300]));
+    if (split !== 'full') outers.forEach((_, j) => { if (j !== i) { const h = sep(i, j); if (h) cut.push(h); } });
     if (cut.length) {
       const before = m.volume();
       m = keep(m.subtract(keep(Manifold.union(cut))));
       if (before - m.volume() > 1) trimmed++;
     }
-    solids.push(m);
-    for (const h of c.holes) {
-      if (others.some((r) => inside(h[0], h[1], r))) continue;
-      // two plate edges can meet in a gap with holes nearly on top of each other: keep one
-      if (holes.some((q) => Math.hypot(q[0] - h[0], q[1] - h[1]) < Math.max(o.headD, o.screwD) + 4)) continue;
-      holes.push(h);
-    }
+    pieces.push(m);
+    pieceHoles.push(c.holes.filter((/** @type {number[]} */ h) => !others.some((r) => inside(h[0], h[1], r))));
   });
   // short bars join brackets that face each other across a gap; the rest of the gap stays open for air and cords
   const W = 12;
-  let bars = 0;
+  /** @type {{ r: number[], i: number, j: number, axis: 'x'|'y', edgeB: number, sg: number }[]} */
+  const barList = [];
   for (let i = 0; i < outers.length; i++) for (let j = i + 1; j < outers.length; j++) {
     const a = outers[i], b = outers[j];
     const ox = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), oy = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
@@ -929,31 +946,97 @@ function sharedPlate(wasm, cradles, outers, o, keep, joins = new Map()) {
     /** centers for n bars along [s0, s1], or the whole span for a solid join */
     const spots = (/** @type {number} */ s0, /** @type {number} */ s1) => {
       if (want === 'solid') return [[s0, s1]];
-      const n = Math.max(1, Math.min(Number(want) || 2, Math.floor((s1 - s0 + 4) / (W + 6))));
+      const n = Math.max(1, Math.min(Number(want) || 2, Math.floor((s1 - s0 - 16) / (W + 6))));
       if (n === 1) return [[(s0 + s1) / 2 - W / 2, (s0 + s1) / 2 + W / 2]];
-      const a0 = s0 + W / 2 + 2, a1 = s1 - W / 2 - 2;
+      // kept clear of the corners, where a bar from the other direction can come in
+      const a0 = s0 + W / 2 + 10, a1 = s1 - W / 2 - 10;
       return Array.from({ length: n }, (_, k) => a0 + ((a1 - a0) * k) / (n - 1)).map((c) => [c - W / 2, c + W / 2]);
     };
+    let axis = /** @type {'x'|'y'} */ ('y'), edgeB = 0, sg = 1;
     if (ox > 8 && oy <= 0) {
       const [lo, hi] = a[1] < b[1] ? [a, b] : [b, a];
       for (const [x0, x1] of spots(Math.max(a[0], b[0]), Math.min(a[2], b[2]))) add.push([x0, lo[3] - 3, x1, hi[1] + 3]);
+      axis = 'y'; sg = b[1] >= a[3] - 0.5 ? 1 : -1; edgeB = sg > 0 ? b[1] : b[3];
     } else if (oy > 8 && ox <= 0) {
       const [lf, rt] = a[0] < b[0] ? [a, b] : [b, a];
       for (const [y0, y1] of spots(Math.max(a[1], b[1]), Math.min(a[3], b[3]))) add.push([lf[2] - 3, y0, rt[0] + 3, y1]);
+      axis = 'x'; sg = b[0] >= a[2] - 0.5 ? 1 : -1; edgeB = sg > 0 ? b[0] : b[2];
     }
     // only neighbours: nothing else may sit in the gap, and the gap must be one a bar can span
     const gapLen = ox > 8 ? Math.max(a[1], b[1]) - Math.min(a[3], b[3]) : Math.max(a[0], b[0]) - Math.min(a[2], b[2]);
     if (gapLen > 90) continue;
     const between = (/** @type {number[]} */ r) => outers.some((q, k) => k !== i && k !== j && r[0] < q[2] - 0.5 && q[0] < r[2] - 0.5 && r[1] < q[3] - 0.5 && q[1] < r[3] - 0.5);
     if (add.some(between)) continue;
-    for (const r of add) {
-      if (r[2] - r[0] < 0.5 || r[3] - r[1] < 0.5) continue;
-      solids.push(keep(Manifold.cube([r[2] - r[0], r[3] - r[1], o.plate]).translate([r[0], r[1], 0])));
-      bars++;
+    for (const r of add) if (r[2] - r[0] >= 0.5 && r[3] - r[1] >= 0.5) barList.push({ r, i, j, axis, edgeB, sg });
+  }
+  const solidJoin = [...joins.values()].includes('solid');
+  const kept = o.mount && o.mount !== 'wall' ? ' and openings' : ', screw holes and openings';
+  const trimNote = trimmed ? ' Where an ear or plate edge would have reached over a neighbour’s bracket, it’s trimmed back.' : '';
+
+  if (split === 'full') {
+    const solids = [...pieces, ...barList.map(({ r }) => cube([r[0], r[1], 0], [r[2], r[3], o.plate]))];
+    /** @type {number[][]} */
+    const holes = [];
+    for (const h of pieceHoles.flat()) {
+      // two plate edges can meet in a gap with holes nearly on top of each other: keep one
+      if (holes.some((q) => Math.hypot(q[0] - h[0], q[1] - h[1]) < Math.max(o.headD, o.screwD) + 4)) continue;
+      holes.push(h);
+    }
+    const nb = barList.length;
+    notes.push(`Each device keeps its own bracket${kept}${nb ? `; ${solidJoin ? 'the joins you chose' : `${nb} short bars`} tie them together${solidJoin ? '' : ', and the gaps between stay open for air and cords'}` : ''}.${trimNote}`);
+    return { parts: [fromManifold(keep(Manifold.union(solids)))], holes, notes };
+  }
+
+  // split: each device's bracket is its own piece; with line-up pieces, each bar belongs to one bracket and ends in a
+  // thin tongue with a peg that slides under the other bracket's edge into a pocket, so the two line up on the wall
+  const extra = pieces.map(() => /** @type {any[]} */ ([]));
+  const cuts = pieces.map(() => /** @type {any[]} */ ([]));
+  const tongue = 7, tz = Math.max(1.6, o.plate * 0.45), pegR = 1.75, gapC = 0.3;
+  if (split === 'lineup') {
+    for (const { r, i, j, axis, edgeB: outerEdge, sg } of barList) {
+      // where j's piece actually starts along this bar (a plate edge can reach into the gap)
+      let edgeB = outerEdge;
+      {
+        const far = sg > 0 ? 1 : 0;
+        const col = axis === 'y'
+          ? cube([r[0], sg > 0 ? r[1] : outerEdge - 60, -1], [r[2], sg > 0 ? outerEdge + 60 : r[3], o.plate + 1])
+          : cube([sg > 0 ? r[0] : outerEdge - 60, r[1], -1], [sg > 0 ? outerEdge + 60 : r[2], r[3], o.plate + 1]);
+        const hit = keep(pieces[j].intersect(col));
+        if (hit.volume() > 0.5) {
+          const bb = hit.boundingBox(), k = axis === 'y' ? 1 : 0;
+          edgeB = sg > 0 ? bb.min[k] : bb.max[k];
+        }
+        void far;
+      }
+      // the bar from i's edge up to j's edge, then the tongue under j
+      const lo = axis === 'y' ? [r[0], r[1]] : [r[0], r[1]], hi = axis === 'y' ? [r[2], r[3]] : [r[2], r[3]];
+      const stop = edgeB - sg * gapC;
+      const barR = axis === 'y'
+        ? (sg > 0 ? [lo[0], lo[1], hi[0], stop] : [lo[0], stop, hi[0], hi[1]])
+        : (sg > 0 ? [lo[0], lo[1], stop, hi[1]] : [stop, lo[1], hi[0], hi[1]]);
+      extra[i].push(cube([barR[0], barR[1], 0], [barR[2], barR[3], o.plate]));
+      const t0 = edgeB - sg * gapC, t1 = edgeB + sg * tongue;
+      let [u0, u1] = axis === 'y' ? [r[0] + 0.5, r[2] - 0.5] : [r[1] + 0.5, r[3] - 0.5];
+      // a solid join's tongue stops short of the corners, where another tongue can come in from the side
+      if (u1 - u0 > 2 * (tongue + 3) + W) { const cut = u1 - u0 > 3 * W + 2 * (tongue + 3) ? tongue + 3 : 0; u0 += cut; u1 -= cut; }
+      const T = axis === 'y' ? [u0, Math.min(t0, t1), u1, Math.max(t0, t1)] : [Math.min(t0, t1), u0, Math.max(t0, t1), u1];
+      extra[i].push(cube([T[0], T[1], 0], [T[2], T[3], tz]));
+      const pc = edgeB + sg * tongue / 2, pu = (u0 + u1) / 2;
+      const [px, py] = axis === 'y' ? [pu, pc] : [pc, pu];
+      extra[i].push(keep(Manifold.cylinder(o.plate * 0.9 - tz + 0.01, pegR, pegR, 24).translate([px, py, tz - 0.01])));
+      // j: a pocket from the back for the tongue, and a hole for the peg
+      cuts[j].push(cube([T[0] - gapC, T[1] - gapC, -1], [T[2] + gapC, T[3] + gapC, tz + 0.2]));
+      cuts[j].push(keep(Manifold.cylinder(o.plate + 2, pegR + 0.3, pegR + 0.3, 24).translate([px, py, -1])));
     }
   }
-  const part = keep(Manifold.union(solids));
-  const solid = [...joins.values()].includes('solid');
-  notes.push(`Each device keeps its own bracket${o.mount && o.mount !== 'wall' ? ' and openings' : ', screw holes and openings'}${bars ? `; ${solid ? 'the joins you chose' : `${bars} short bars`} tie them together${solid ? '' : ', and the gaps between stay open for air and cords'}` : ''}.${trimmed ? ' Where an ear or plate edge would have reached over a neighbour’s bracket, it’s trimmed back.' : ''}`);
-  return { ...fromManifold(part), holes, notes };
+  const parts = pieces.map((m, k) => {
+    let p = extra[k].length ? keep(Manifold.union([m, ...extra[k]])) : m;
+    if (cuts[k].length) p = keep(p.subtract(keep(Manifold.union(cuts[k]))));
+    return fromManifold(p);
+  });
+  const holes = pieceHoles.flat();
+  notes.push(split === 'lineup'
+    ? `Each device’s bracket prints as its own piece with its own screws${barList.length ? `. ${barList.length} bars reach across the gaps, each ending in a thin tongue with a peg that slips into a pocket under the next bracket, so the pieces line up on the wall. Screw up the piece with the bars first, then slide the next one onto its tongues` : ''}.${trimNote}`
+    : `Each device’s bracket prints as its own piece with its own screws, with nothing joining them; space them as the preview shows.${trimNote}`);
+  return { parts, holes, notes };
 }
