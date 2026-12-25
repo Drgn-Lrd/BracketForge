@@ -801,7 +801,11 @@ function ballMount(wasm, wall, outers, o) {
     const dz = 4; // dovetail depth
     // open all the way out through the bottom of the bracket, so the socket can slide in from below
     const slot = hull([box([cx - W / 2 - c, U[1] - 10, -1], [cx + W / 2 + c, slotTop, 0]), box([cx - 9 - c, U[1] - 10, dz + c - 0.01], [cx + 9 + c, slotTop, dz + c])]);
-    let m = keep(keep(toManifold(wasm, wall, keep).add(keep(Manifold.union(add)))).subtract(slot));
+    // the socket's top end is cut at 45° so it lies flat on the bed when it prints tipped; the slot's closed end follows
+    const by1c = tongueTop - 5;
+    const n45 = [0, -Math.SQRT1_2, -Math.SQRT1_2];
+    const slotCut = keep(slot.trimByPlane(n45, -(by1c + 0.4) * Math.SQRT1_2));
+    let m = keep(keep(toManifold(wasm, wall, keep).add(keep(Manifold.union(add)))).subtract(slotCut));
 
     // ---- the socket, built where it sits: base plate behind the bracket, dovetail into the slot, cup toward the ball
     const by0 = low, by1 = tongueTop, bcy = (by0 + by1) / 2;
@@ -834,7 +838,7 @@ function ballMount(wasm, wall, outers, o) {
     ]))));
     // into place: turned over so the cup points away from the device, foot on the base plate's back
     const place = (/** @type {any} */ x) => keep(keep(x.rotate([180, 0, 0])).translate([cx, bcy, -5]));
-    const socketW = keep(Manifold.union([base, neck, tongue, place(cup)]));
+    const socketW = keep(keep(Manifold.union([base, neck, tongue, place(cup)])).trimByPlane(n45, -by1c * Math.SQRT1_2));
     const ringW = place(ring);
 
     /**
@@ -858,7 +862,7 @@ function ballMount(wasm, wall, outers, o) {
       notes: [
         'A 17 mm ball is small for this much gear, so the mount may be weak, above all with heavy devices or a long arm.',
         `The socket slides up into the dovetail slot on the back of the bracket from below and stops at its closed top; the bracket’s weight keeps it seated. The back plate is ${t} mm thick so the slot has room.`,
-        'The socket prints on its own, tipped 45° so its layers run across the fingers at an angle; turn on supports. The lock ring prints flat. Put the ring over the ball first, press the ball into the socket, then screw the ring down to lock it.',
+        'The socket prints on its own, tipped 45° so its layers run across the fingers at an angle. Its top end is cut at 45°, so it stands on that face with no supports. The lock ring prints flat. Put the ring over the ball first, press the ball into the socket, then screw the ring down to lock it.',
       ],
     };
   } finally {

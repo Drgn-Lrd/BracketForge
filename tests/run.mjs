@@ -384,6 +384,13 @@ test('17 mm ball mount: socket slides into the dovetail, ring fits, socket print
   assert(clash(R, So) < 3, 'ring only squeezes the finger tips');
   // printed tipped: the cup axis is 45° from the bed
   assert(Math.abs(Math.abs(sock.wallRot) - (3 * Math.PI) / 4) < 1e-6, 'socket prints at 45°');
+  // it stands on a flat 45° face, not an edge
+  let bed = 0;
+  for (let t = 0; t < sock.indices.length; t += 3) {
+    const v = [0, 1, 2].map((q) => [0, 1, 2].map((k) => sock.positions[sock.indices[t + q] * 3 + k]));
+    if (v.every((p) => p[2] < 0.01)) { const u = [0, 1, 2].map((k) => v[1][k] - v[0][k]), w = [0, 1, 2].map((k) => v[2][k] - v[0][k]); bed += Math.abs(u[0] * w[1] - u[1] * w[0]) / 2; }
+  }
+  assert(bed > 200, 'flat face on the bed: ' + Math.round(bed) + ' mm2');
   for (const m of [W, So, R, back, up]) m.delete();
 });
 test('VESA wall plate on its own', () => {
