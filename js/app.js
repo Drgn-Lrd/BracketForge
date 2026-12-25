@@ -484,7 +484,12 @@ function faceLabelFor(d, f) {
 const screwSel = /** @type {HTMLSelectElement} */ ($('screw'));
 for (const [k, s] of Object.entries(SCREWS)) screwSel.add(new Option(s.label, k));
 screwSel.addEventListener('change', () => { state.screw = screwSel.value; schedule(); });
-for (const el of document.querySelectorAll('input[name=screws], input[name=hold], #ear-axis, #vent-windows, #screw-count')) el.addEventListener('change', schedule);
+for (const el of document.querySelectorAll('input[name=screws], input[name=hold], #ear-axis, #vent-windows, #screw-count, #keyhole-dir')) el.addEventListener('change', schedule);
+$('hole-type').addEventListener('change', () => { showKeyholeDir(); schedule(); });
+function showKeyholeDir() {
+  const v = /** @type {HTMLSelectElement} */ ($('hole-type')).value;
+  $('keyhole-dir-row').hidden = mountSel.value !== 'wall' || !(v === 'keyhole' || v === 'double');
+}
 const sliders = /** @type {const} */ (['fit', 'wall', 'plate', 'lip', 'snap', 'margin']);
 for (const id of sliders) {
   const inp = /** @type {HTMLInputElement} */ ($(id));
@@ -506,6 +511,7 @@ function showMount() {
   $('ball-base-row').hidden = !ballMake;
   $('standoff-rows').hidden = m !== 'monitor';
   for (const e of document.querySelectorAll('.wall-only')) /** @type {HTMLElement} */ (e).hidden = m !== 'wall';
+  if (typeof showKeyholeDir === 'function') showKeyholeDir();
 }
 mountSel.addEventListener('change', () => { showMount(); renderItems(); schedule(); });
 $('split').addEventListener('change', schedule);
@@ -530,6 +536,8 @@ function options() {
     screwD: sc.screwD, headD: sc.headD,
     screwCount: parseInt(/** @type {HTMLSelectElement} */ ($('screw-count')).value, 10),
     screwRing: /** @type {HTMLSelectElement} */ ($('screw-count')).value === '8ring',
+    holeType: /** @type {any} */ (/** @type {HTMLSelectElement} */ ($('hole-type')).value),
+    keyholeDir: /** @type {any} */ (/** @type {HTMLSelectElement} */ ($('keyhole-dir')).value),
     ventWindows: /** @type {HTMLInputElement} */ ($('vent-windows')).checked,
     mount: mountSel.value,
     split: /** @type {HTMLSelectElement} */ ($('split')).value,
@@ -640,7 +648,9 @@ function showResult(asm, o) {
   });
   const sc = SCREWS[/** @type {keyof typeof SCREWS} */ (state.screw)];
   const holes = asm.base.holes?.length ?? 0;
-  if (o.mount === 'wall' || state.vesaWall) li('ok', `${holes} wall screws, ${sc.label}.${(o.screws === 'hidden' || o.screws === 'inside' || o.screws === 'both') && !state.vesaWall ? ' Screw the bracket up first; the device covers the inside screws.' : ''}`);
+  const keyed = !state.vesaWall && (o.holeType === 'keyhole' || o.holeType === 'double');
+  if (keyed) li('ok', `${holes} keyhole slots. Drive ${holes} pan-head screws (about #8 or M4) into the wall, leaving the heads about 3 mm out, then hang the bracket on them and let it drop onto the narrow slots.`);
+  else if (o.mount === 'wall' || state.vesaWall) li('ok', `${holes} wall screws, ${sc.label}${o.holeType === 'slot' ? ', in slots so you can slide it level' : ''}.${(o.screws === 'hidden' || o.screws === 'inside' || o.screws === 'both') && !state.vesaWall ? ' Screw the bracket up first; the device covers the inside screws.' : ''}`);
   else if (o.mount === 'ball') li('warn', 'Held by a 17 mm ball: it may be weak with heavy gear.');
   else li('ok', `${holes} M4 holes on the VESA ${(o.mountPattern ?? []).join(' and ')} pattern.`);
   for (const n of asm.notes) li('wip', n);
@@ -680,7 +690,7 @@ $('btn-export').addEventListener('click', async () => {
 // ---------- keep settings across a page reload (inside a Claude artifact)
 function snapshotState() {
   const vals = {};
-  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern, #split, #ball-base, #screw-count')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
+  for (const el of document.querySelectorAll('.side input[type=range][id], #ear-axis, #wall-vesa-pattern, #mount, #mount-pattern, #split, #ball-base, #screw-count, #hole-type, #keyhole-dir')) vals[el.id] = /** @type {HTMLInputElement} */ (el).value;
   const radio = (/** @type {string} */ n) => /** @type {HTMLInputElement} */ (document.querySelector(`input[name=${n}]:checked`)).value;
   return { preset: presetSel.value, vesaWall: state.vesaWall, items: state.items, device: state.device, wallFace: state.wallFace, downFace: state.downFace, screw: state.screw, vals, screws: radio('screws'), hold: radio('hold'), ballMake: /** @type {HTMLInputElement} */ ($('ball-make')).checked };
 }
@@ -715,7 +725,7 @@ renderItems();
 applyTheme();
 if (hot?.ready) {
   try {
-    hot.ready((/** @type {any} */ data) => { restoreState(data); fillDevice(); showMount(); renderItems(); schedule(); });
+    hot.ready((/** @type {any} */ data) => { restoreState(data); fillDevice(); showMount(); showKeyholeDir(); renderItems(); schedule(); });
   } catch { /* ignore */ }
 }
 $('busy').hidden = false;

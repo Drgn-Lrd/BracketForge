@@ -438,11 +438,18 @@ export function buildLayout(wasm, items0, options = {}) {
   const o = { ...DEFAULTS, ...options };
   // a ball mount's dovetail slot needs a thicker back plate
   if (o.mount === 'ball') o.plate = Math.max(o.plate, 8);
+  // keyhole slots need a pocket behind for the screw heads, and plastic over it
+  /** @type {string[]} */
+  const early = [];
+  if ((o.holeType === 'keyhole' || o.holeType === 'double') && (!o.mount || o.mount === 'wall') && o.plate < 6) {
+    o.plate = 6;
+    early.push('The back plate is 6 mm thick so the screw heads fit in the pocket behind each keyhole slot.');
+  }
   const { Manifold } = wasm;
   const trash = [];
   const keep = (/** @type {any} */ m) => (trash.push(m), m);
   /** @type {string[]} */
-  const notes = [];
+  const notes = [...early];
   try {
     // each stacked item's depth follows the chain of what it stacks on
     const items = items0.map((it) => ({ ...it }));

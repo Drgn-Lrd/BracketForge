@@ -17,6 +17,8 @@
  *   round ears inside under the device on an open frame, ears outside, or a solid plate past the device
  * @property {'wrap'|'snap'} hold full wrap (slide in from the top) or snap in
  * @property {number} [screwCount] screws to the wall: 4 (default), 6 or 8; half on each of two edges
+ * @property {'round'|'slot'|'keyhole'|'double'} [holeType] the screw holes: countersunk, level-adjust slots, keyhole slots, or double keyhole slots
+ * @property {'up'|'side'} [keyholeDir] keyhole slots run up and down (default) or side to side
  * @property {boolean} [screwRing] with 8: a screw at each corner and one in the middle of every side instead
  * @property {'auto'|'top'|'x'|'y'} earAxis where ears or the extended plate go: top (default), top and bottom (y), or left and right (x)
  * @property {number} fit gap around the device, each side
@@ -138,15 +140,24 @@ export function buildBracket(wasm, placed, options = {}) {
     const earAxis = o.earAxis === 'auto' ? 'y' : o.earAxis;
     /** @type {number[]} */
     const ySides = earAxis === 'top' ? [1] : [-1, 1];
+    // keyhole slots: a head hole and a narrow slot; khSpan is the whole length, centered on the screw's spot
+    const holeType = o.holeType ?? 'round';
+    const kh = holeType === 'keyhole' || holeType === 'double';
+    const khHeadR = Math.max(o.headD, o.screwD + 3) / 2 + 0.3, khL = khHeadR + 4;
+    const khSpan = holeType === 'double' ? 2 * (khL + khHeadR) : khL + 2 * khHeadR;
+    const extend = kh ? Math.max(o.extend, khSpan + 5) : o.extend;
+    // which way the narrow slot runs: up and down (default), or side to side
+    const khH = kh && o.keyholeDir === 'side', khV = kh && !khH;
+    const stepX = khH ? khSpan + 3 : o.headD + 3, stepY = khV ? khSpan + 3 : o.headD + 3;
 
     // ---- plate outline
     let px0 = ox0, px1 = ox1, py0 = oy0, py1 = oy1;
     if (o.plateRect) [px0, py0, px1, py1] = o.plateRect;
     else if (o.screws === 'plate') {
       // a full-width strip past the walls (the whole plate is one piece with the bracket)
-      if (o.screwRing && (o.screwCount ?? 4) >= 8) { px0 -= o.extend; px1 += o.extend; py0 -= o.extend; py1 += o.extend; }
-      else if (earAxis === 'x') { px0 -= o.extend; px1 += o.extend; }
-      else { if (ySides.includes(-1)) py0 -= o.extend; py1 += o.extend; }
+      if (o.screwRing && (o.screwCount ?? 4) >= 8) { px0 -= extend; px1 += extend; py0 -= extend; py1 += extend; }
+      else if (earAxis === 'x') { px0 -= extend; px1 += extend; }
+      else { if (ySides.includes(-1)) py0 -= extend; py1 += extend; }
     }
     /** @type {any[]} */
     const solids = [];
@@ -158,17 +169,59 @@ export function buildBracket(wasm, placed, options = {}) {
     // ---- ears: small round tabs flat on the wall, near the corners
     /** @type {number[][]} [x, y, slot length along the edge] */
     const holes = [];
-    const earLen = Math.max(12, o.headD / 2 + 8);
+    /**
+     * The cuts for one screw hole. Round: a countersunk hole. Slot: the same, stretched left and right so the bracket
+     * can be leveled. Keyhole: a hole the screw head passes through, a narrow slot above it, and a pocket behind for
+     * the head, so the bracket hangs on screws left standing out of the wall. Double keyhole: the head hole in the
+     * middle with a narrow slot both up and down, so it hangs whichever way up the bracket goes.
+     * @param {number} x @param {number} y @param {number} slot0 a slot length the screw style asks for @param {boolean} room clear the head's way up to the lips
+     */
+    const holeCuts = (x, y, slot0, room) => {
+      const out = [];
+      const cyl = (/** @type {number} */ h, /** @type {number} */ r0, /** @type {number} */ r1, /** @type {number} */ cx, /** @type {number} */ cy, /** @type {number} */ z) => keep(Manifold.cylinder(h, r0, r1, SEG).translate([cx, cy, z]));
+      const hullOf = (/** @type {number[][]} */ at, /** @type {(cx: number, cy: number) => any} */ make) => (at.length === 1 ? make(at[0][0], at[0][1]) : keep(Manifold.hull(at.map(([cx, cy]) => make(cx, cy)))));
+      if (holeType === 'keyhole' || holeType === 'double') {
+        const headR = khHeadR, shankR = o.screwD / 2, L = khL;
+        const headT = 3.4; // pocket depth for a pan or flat head standing off the wall
+        // the head hole below the slot (so the bracket drops onto the screws), the whole thing centered on (x, y)
+        // side to side: the same, turned so the slot runs right of the head hole (or both ways for a double)
+        const d = holeType === 'double' ? 0 : L / 2;
+        const [hx, hy] = khH ? [x - d, y] : [x, y - d];
+        const ends = holeType === 'double'
+          ? (khH ? [[x - L, y], [x + L, y]] : [[x, y - L], [x, y + L]])
+          : (khH ? [[hx, y], [hx + L, y]] : [[x, hy], [x, hy + L]]);
+        out.push(cyl(o.plate + 2, headR, headR, hx, hy, -1));
+        out.push(hullOf(ends, (cx, cy) => cyl(o.plate + 2, shankR, shankR, cx, cy, -1)));
+        out.push(hullOf(ends, (cx, cy) => cyl(headT + 1, headR, headR, cx, cy, -1)));
+        return out;
+      }
+      const slot = holeType === 'slot' ? Math.max(slot0, 6) : slot0;
+      const at = slot > 0 ? [[x - slot / 2, y], [x + slot / 2, y]] : [[x, y]];
+      out.push(hullOf(at, (cx, cy) => cyl(o.plate + 2, o.screwD / 2, o.screwD / 2, cx, cy, -1)));
+      if (o.headD > 0) {
+        const depth = (o.headD - o.screwD) / 2;
+        out.push(hullOf(at, (cx, cy) => cyl(depth + EPS, o.screwD / 2, o.headD / 2, cx, cy, o.plate - depth)));
+        if (room) out.push(hullOf(at, (cx, cy) => cyl(lipTop + 1, o.headD / 2, o.headD / 2, cx, cy, o.plate)));
+      }
+      return out;
+    };
+    if ((holeType === 'keyhole' || holeType === 'double') && o.plate < 5.8) notes.push('Keyhole slots need room behind for the screw heads; make the plate at least 6 mm thick.');
+    const earLen0 = Math.max(12, o.headD / 2 + 8);
     const earW = Math.max(16, o.headD + 7);
+    // ears on the top and bottom run long enough for a keyhole along them; ears on the sides get wide enough
+    const earLenY = khV ? khSpan + 4.5 : earLen0, holeOffY = khV ? khSpan / 2 + 1.5 : earLen0 - earW / 2;
+    const earWY = khH ? Math.max(earW, khSpan + 6) : earW;
+    const earLen = khH ? khSpan + 4.5 : earLen0, holeOffX = khH ? khSpan / 2 + 1.5 : earLen0 - earW / 2;
+    const earWX = khV ? Math.max(earW, khSpan + 6) : earW;
     // two spots along an edge, as far apart as fits but never so close that the screw heads meet
     const pairAlong = (/** @type {number} */ a, /** @type {number} */ b) => {
       const half = Math.max((b - a) / 2 - earW / 2 - 2, (o.headD + 3) / 2);
       return [(a + b) / 2 - half, (a + b) / 2 + half];
     };
     // k spots spread between two ends, never so close that the screw heads meet
-    const spread = (/** @type {number} */ p0, /** @type {number} */ p1, /** @type {number} */ k) => {
+    const spread = (/** @type {number} */ p0, /** @type {number} */ p1, /** @type {number} */ k, minStep = o.headD + 3) => {
       if (k <= 1) return [(p0 + p1) / 2];
-      const step = Math.max((p1 - p0) / (k - 1), o.headD + 3);
+      const step = Math.max((p1 - p0) / (k - 1), minStep);
       const mid = (p0 + p1) / 2;
       return Array.from({ length: k }, (_, i) => mid + (i - (k - 1) / 2) * step);
     };
@@ -177,7 +230,7 @@ export function buildBracket(wasm, placed, options = {}) {
     // spots along one edge of the bracket: half the screws on each of two edges, or all of them when only the top carries screws
     const along = (/** @type {number} */ a, /** @type {number} */ b) => {
       const [p0, p1] = pairAlong(a, b);
-      return spread(p0, p1, ySides.length === 1 && earAxis !== 'x' ? nScrews : perSide);
+      return spread(p0, p1, ySides.length === 1 && earAxis !== 'x' ? nScrews : perSide, stepX);
     };
     // eight in a ring: a screw at each corner and one in the middle of every side
     const ring = !!o.screwRing && nScrews === 8;
@@ -188,38 +241,38 @@ export function buildBracket(wasm, placed, options = {}) {
       // three ears along the top and bottom (corners and middle), and one in the middle of each side
       for (const sgn of [-1, 1]) {
         const ye = sgn < 0 ? oy0 : oy1;
-        for (const xc of spread(...pairAlong(ox0, ox1), 3)) {
-          const ya = sgn < 0 ? ye - earLen : ye - 4, yb = sgn < 0 ? ye + 4 : ye + earLen;
-          solids.push(rbox(xc - earW / 2, ya, xc + earW / 2, yb, 0, o.plate, earW / 2 - 0.5));
-          holes.push([xc, ye + sgn * (earLen - earW / 2)]);
-          if (o.screws === 'both') snapLines.push([xc - earW / 2 - 1, Math.min(ye + sgn * 0.4, ye + sgn * 1.4), xc + earW / 2 + 1, Math.max(ye + sgn * 0.4, ye + sgn * 1.4)]);
+        for (const xc of spread(...pairAlong(ox0, ox1), 3, stepX)) {
+          const ya = sgn < 0 ? ye - earLenY : ye - 4, yb = sgn < 0 ? ye + 4 : ye + earLenY;
+          solids.push(rbox(xc - earWY / 2, ya, xc + earWY / 2, yb, 0, o.plate, earW / 2 - 0.5));
+          holes.push([xc, ye + sgn * holeOffY]);
+          if (o.screws === 'both') snapLines.push([xc - earWY / 2 - 1, Math.min(ye + sgn * 0.4, ye + sgn * 1.4), xc + earWY / 2 + 1, Math.max(ye + sgn * 0.4, ye + sgn * 1.4)]);
         }
         const xe = sgn < 0 ? ox0 : ox1, yc = (oy0 + oy1) / 2;
         const xa = sgn < 0 ? xe - earLen : xe - 4, xb = sgn < 0 ? xe + 4 : xe + earLen;
-        solids.push(rbox(xa, yc - earW / 2, xb, yc + earW / 2, 0, o.plate, earW / 2 - 0.5));
-        holes.push([xe + sgn * (earLen - earW / 2), yc]);
-        if (o.screws === 'both') snapLines.push([Math.min(xe + sgn * 0.4, xe + sgn * 1.4), yc - earW / 2 - 1, Math.max(xe + sgn * 0.4, xe + sgn * 1.4), yc + earW / 2 + 1]);
+        solids.push(rbox(xa, yc - earWX / 2, xb, yc + earWX / 2, 0, o.plate, earW / 2 - 0.5));
+        holes.push([xe + sgn * holeOffX, yc]);
+        if (o.screws === 'both') snapLines.push([Math.min(xe + sgn * 0.4, xe + sgn * 1.4), yc - earWX / 2 - 1, Math.max(xe + sgn * 0.4, xe + sgn * 1.4), yc + earWX / 2 + 1]);
       }
     } else if (outsideEars) {
       if (earAxis === 'x') {
         for (const sgn of [-1, 1]) {
           const xe = sgn < 0 ? ox0 : ox1;
           // never fewer than two ears per side, so the bracket has at least four screws and can't twist
-          for (const yc of spread(...pairAlong(oy0, oy1), perSide)) {
+          for (const yc of spread(...pairAlong(oy0, oy1), perSide, stepY)) {
             const xa = sgn < 0 ? xe - earLen : xe - 4, xb = sgn < 0 ? xe + 4 : xe + earLen;
-            solids.push(rbox(xa, yc - earW / 2, xb, yc + earW / 2, 0, o.plate, earW / 2 - 0.5));
-            holes.push([xe + sgn * (earLen - earW / 2), yc]);
-            if (o.screws === 'both') snapLines.push([Math.min(xe + sgn * 0.4, xe + sgn * 1.4), yc - earW / 2 - 1, Math.max(xe + sgn * 0.4, xe + sgn * 1.4), yc + earW / 2 + 1]);
+            solids.push(rbox(xa, yc - earWX / 2, xb, yc + earWX / 2, 0, o.plate, earW / 2 - 0.5));
+            holes.push([xe + sgn * holeOffX, yc]);
+            if (o.screws === 'both') snapLines.push([Math.min(xe + sgn * 0.4, xe + sgn * 1.4), yc - earWX / 2 - 1, Math.max(xe + sgn * 0.4, xe + sgn * 1.4), yc + earWX / 2 + 1]);
           }
         }
       } else {
         for (const sgn of ySides) {
           const ye = sgn < 0 ? oy0 : oy1;
           for (const xc of along(ox0, ox1)) {
-            const ya = sgn < 0 ? ye - earLen : ye - 4, yb = sgn < 0 ? ye + 4 : ye + earLen;
-            solids.push(rbox(xc - earW / 2, ya, xc + earW / 2, yb, 0, o.plate, earW / 2 - 0.5));
-            holes.push([xc, ye + sgn * (earLen - earW / 2)]);
-            if (o.screws === 'both') snapLines.push([xc - earW / 2 - 1, Math.min(ye + sgn * 0.4, ye + sgn * 1.4), xc + earW / 2 + 1, Math.max(ye + sgn * 0.4, ye + sgn * 1.4)]);
+            const ya = sgn < 0 ? ye - earLenY : ye - 4, yb = sgn < 0 ? ye + 4 : ye + earLenY;
+            solids.push(rbox(xc - earWY / 2, ya, xc + earWY / 2, yb, 0, o.plate, earW / 2 - 0.5));
+            holes.push([xc, ye + sgn * holeOffY]);
+            if (o.screws === 'both') snapLines.push([xc - earWY / 2 - 1, Math.min(ye + sgn * 0.4, ye + sgn * 1.4), xc + earWY / 2 + 1, Math.max(ye + sgn * 0.4, ye + sgn * 1.4)]);
           }
         }
       }
@@ -234,14 +287,14 @@ export function buildBracket(wasm, placed, options = {}) {
       const slot = 6;
       if (earAxis === 'x') {
         for (const x of [(px0 + ox0) / 2, (px1 + ox1) / 2]) {
-          const ys = perSide === 2 ? [oy0 + (oy1 - oy0) * 0.25, oy0 + (oy1 - oy0) * 0.75] : spread(oy0 + 10, oy1 - 10, perSide);
+          const ys = perSide === 2 ? [oy0 + (oy1 - oy0) * 0.25, oy0 + (oy1 - oy0) * 0.75] : spread(oy0 + 10, oy1 - 10, perSide, stepY);
           for (const y of ys) holes.push([x, y, 0]);
         }
       } else {
         for (const sgn of ySides) {
           const y = sgn < 0 ? (py0 + oy0) / 2 : (py1 + oy1) / 2;
           const k = ySides.length === 1 ? nScrews : perSide;
-          const xs = k === 2 ? [ox0 + (ox1 - ox0) * 0.22, ox0 + (ox1 - ox0) * 0.78] : spread(ox0 + (ox1 - ox0) * 0.1, ox1 - (ox1 - ox0) * 0.1, k);
+          const xs = k === 2 ? [ox0 + (ox1 - ox0) * 0.22, ox0 + (ox1 - ox0) * 0.78] : spread(ox0 + (ox1 - ox0) * 0.1, ox1 - (ox1 - ox0) * 0.1, k, stepX);
           for (const x of xs) holes.push([x, y, k === 2 ? slot : 0]);
         }
       }
@@ -255,7 +308,7 @@ export function buildBracket(wasm, placed, options = {}) {
     // ---- hidden screws under the device
     /** @type {number[][]} ears inside: round tabs at the inner corners, under the device */
     const insideTabs = [];
-    const tabR = Math.max(8, o.headD / 2 + 3.5);
+    const tabR = Math.max(8, o.headD / 2 + 3.5, kh ? khSpan / 2 + 2 : 0);
     if (o.screws === 'inside' && ring) {
       const xm = (cx0 + cx1) / 2, ym = (cy0 + cy1) / 2;
       for (const [x, y] of [[cx0 + tabR, cy0 + tabR], [cx1 - tabR, cy0 + tabR], [cx0 + tabR, cy1 - tabR], [cx1 - tabR, cy1 - tabR],
@@ -264,8 +317,8 @@ export function buildBracket(wasm, placed, options = {}) {
       // a tab at each inner corner, and with more than four screws, more tabs along the two long sides between them
       const alongX = lenX >= lenY;
       for (const sgn of [-1, 1]) {
-        const pts = alongX ? spread(cx0 + tabR, cx1 - tabR, perSide).map((x) => [x, sgn < 0 ? cy0 + tabR : cy1 - tabR])
-          : spread(cy0 + tabR, cy1 - tabR, perSide).map((y) => [sgn < 0 ? cx0 + tabR : cx1 - tabR, y]);
+        const pts = alongX ? spread(cx0 + tabR, cx1 - tabR, perSide, Math.max(stepX, 2 * tabR + 1)).map((x) => [x, sgn < 0 ? cy0 + tabR : cy1 - tabR])
+          : spread(cy0 + tabR, cy1 - tabR, perSide, Math.max(stepY, 2 * tabR + 1)).map((y) => [sgn < 0 ? cx0 + tabR : cx1 - tabR, y]);
         for (const [x, y] of pts) { insideTabs.push([x, y]); holes.push([x, y]); }
       }
     }
@@ -275,21 +328,21 @@ export function buildBracket(wasm, placed, options = {}) {
     /** @type {number[][]} screws on the bars, under the device */
     const barHoles = [];
     if (o.screws === 'hidden' || o.screws === 'both') {
-      const barW = o.headD + 8;
-      const inset = Math.max(barW / 2 + 1, 9);
       const alongX = lenX >= lenY;
+      const barW = (khV && alongX) || (khH && !alongX) ? Math.max(o.headD + 8, khSpan + 4) : o.headD + 8;
+      const inset = Math.max(barW / 2 + 1, 9);
       const k = ring ? 3 : perSide;
       if (alongX) {
         for (const y of [cy0 + inset, cy1 - inset]) {
           bars.push([cx0, y - barW / 2, cx1, y + barW / 2]);
-          for (const x of spread(cx0 + Math.max(inset, 12), cx1 - Math.max(inset, 12), k)) barHoles.push([x, y]);
+          for (const x of spread(cx0 + Math.max(inset, 12), cx1 - Math.max(inset, 12), k, stepX)) barHoles.push([x, y]);
         }
         // ring: one more in the middle of each short side, on a tab off the frame
         if (ring) for (const x of [cx0 + tabR, cx1 - tabR]) insideTabs.push([x, (cy0 + cy1) / 2]);
       } else {
         for (const x of [cx0 + inset, cx1 - inset]) {
           bars.push([x - barW / 2, cy0, x + barW / 2, cy1]);
-          for (const y of spread(cy0 + Math.max(inset, 12), cy1 - Math.max(inset, 12), k)) barHoles.push([x, y]);
+          for (const y of spread(cy0 + Math.max(inset, 12), cy1 - Math.max(inset, 12), k, stepY)) barHoles.push([x, y]);
         }
         if (ring) for (const y of [cy0 + tabR, cy1 - tabR]) insideTabs.push([(cx0 + cx1) / 2, y]);
       }
@@ -508,18 +561,7 @@ export function buildBracket(wasm, placed, options = {}) {
     if (holderVents.size) notes.push(`Wide holders rise from the plate over the ends of the ${[...holderVents].map((sd) => (sd === 'left' || sd === 'right' ? sd + ' side' : sd === 'down' ? 'bottom' : 'top')).join(' and ')} vents to grip the device; the rest of the vents stay open.`);
 
     // ---- screw holes (countersunk from the side the screw goes in)
-    for (const [x, y, slot = 0] of holes) {
-      // a slot is the hull of the same hole at both ends
-      const at = slot > 0 ? [[x - slot / 2, y], [x + slot / 2, y]] : [[x, y]];
-      /** @param {(cx: number, cy: number) => any} make */
-      const shape = (make) => (at.length === 1 ? make(at[0][0], at[0][1]) : keep(Manifold.hull(at.map(([cx, cy]) => make(cx, cy)))));
-      cut.push(shape((cx, cy) => keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, SEG).translate([cx, cy, -1]))));
-      if (o.headD > 0) {
-        const depth = (o.headD - o.screwD) / 2;
-        cut.push(shape((cx, cy) => keep(Manifold.cylinder(depth + EPS, o.screwD / 2, o.headD / 2, SEG).translate([cx, cy, o.plate - depth]))));
-        cut.push(shape((cx, cy) => keep(Manifold.cylinder(lipTop + 1, o.headD / 2, o.headD / 2, SEG).translate([cx, cy, o.plate]))));
-      }
-    }
+    for (const h of holes) cut.push(...holeCuts(h[0], h[1], h[2] ?? 0, true));
 
     // snap-off lines: a groove across each outside ear's root, from the device side, leaving 1 mm to break
     for (const [x0, y0, x1, y1] of snapLines) cut.push(box([x0, y0, 1], [x1, y1, o.plate + 1]));
@@ -565,13 +607,7 @@ export function buildBracket(wasm, placed, options = {}) {
       })];
       let t = keep(Manifold.union(tabs));
       const hc = [];
-      for (const [x, y] of [...barHoles, ...insideTabs]) {
-        hc.push(keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, SEG).translate([x, y, -1])));
-        if (o.headD > 0) {
-          const depth = (o.headD - o.screwD) / 2;
-          hc.push(keep(Manifold.cylinder(depth + EPS, o.screwD / 2, o.headD / 2, SEG).translate([x, y, o.plate - depth])));
-        }
-      }
+      for (const [x, y] of [...barHoles, ...insideTabs]) hc.push(...holeCuts(x, y, 0, false));
       t = keep(t.subtract(keep(Manifold.union(hc))));
       part = keep(part.add(t));
     }

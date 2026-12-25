@@ -467,6 +467,31 @@ test('8 around: a screw at each corner and the middle of every side', () => {
   }
   assert(!bad.length, bad.slice(0, 8).join('; ') + (bad.length > 8 ? ` …and ${bad.length - 8} more` : ''));
 });
+test('keyhole and double keyhole slots: closed in, with lips over the heads, either direction', () => {
+  const bad = [];
+  const headD = 8.5, screwD = 4.5, plate = 6;
+  const headR = headD / 2 + 0.3, L = headR + 4, shankR = screwD / 2;
+  for (const d of [byId('ugreen-cm953'), byId('glinet-slate7'), byId('minisforum-m1-pro'), customDevice()]) for (const screws of ['hidden', 'inside', 'outside', 'plate', 'both']) for (const holeType of ['keyhole', 'double']) for (const keyholeDir of ['up', 'side']) for (const extra of [{}, { screwCount: 8, screwRing: true }]) {
+    const P = place(d, { wallFace: d.wallFace, downFace: d.downFace, z0: plate });
+    const r = buildBracket(wasm, P, { screws, holeType, keyholeDir, plate, hold: 'wrap', ...extra });
+    const side = keyholeDir === 'side';
+    for (const [x, y] of r.holes) {
+      const rests = holeType === 'double' ? (side ? [[x - L, y, -1], [x + L, y, 1]] : [[x, y - L, -1], [x, y + L, 1]]) : (side ? [[x + L / 2, y, 1]] : [[x, y + L / 2, 1]]);
+      for (const [rx, ry, sg] of rests) {
+        // lips on both sides of the shank, above the head pocket
+        const lip = side
+          ? [materialIn(r, [rx - 0.5, ry + shankR + 0.4, 3.6], [rx + 0.5, ry + headR - 0.4, plate - 0.2]), materialIn(r, [rx - 0.5, ry - headR + 0.4, 3.6], [rx + 0.5, ry - shankR - 0.4, plate - 0.2])]
+          : [materialIn(r, [rx + shankR + 0.4, ry - 0.5, 3.6], [rx + headR - 0.4, ry + 0.5, plate - 0.2]), materialIn(r, [rx - headR + 0.4, ry - 0.5, 3.6], [rx - shankR - 0.4, ry + 0.5, plate - 0.2])];
+        // closed beyond the end of the slot
+        const end = side
+          ? materialIn(r, [rx + sg * (headR + 0.6) - 0.5, ry - 1, 0.5], [rx + sg * (headR + 0.6) + 0.5, ry + 1, plate - 0.5])
+          : materialIn(r, [rx - 1, ry + sg * (headR + 0.6) - 0.5, 0.5], [rx + 1, ry + sg * (headR + 0.6) + 0.5, plate - 0.5]);
+        if (lip.some((v) => v < 0.3) || end < 0.5) bad.push(`${d.id} ${screws} ${holeType} ${keyholeDir}${extra.screwRing ? ' ring' : ''} at ${x.toFixed(0)},${y.toFixed(0)}: lips ${lip.map((v) => v.toFixed(1))} end ${end.toFixed(1)}`);
+      }
+    }
+  }
+  assert(!bad.length, bad.length + ' problems: ' + bad.slice(0, 6).join('; '));
+});
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');

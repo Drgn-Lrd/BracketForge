@@ -177,6 +177,20 @@
             <option value="8ring">8 around (a corner each and the middle of every side)</option>
           </select>
         </label>
+        <label class="wall-only">Screw holes
+          <select id="hole-type" class="mk-input">
+            <option value="round">Round, countersunk</option>
+            <option value="slot">Slots (slide left or right to level)</option>
+            <option value="keyhole">Keyhole slots (hang on screw heads)</option>
+            <option value="double">Double keyhole slots (head hole in the middle)</option>
+          </select>
+        </label>
+        <label class="wall-only" id="keyhole-dir-row" hidden>Keyhole slots run
+          <select id="keyhole-dir" class="mk-input">
+            <option value="up">Up and down</option>
+            <option value="side">Side to side</option>
+          </select>
+        </label>
         <label class="wall-only">Ears or plate on
           <select id="ear-axis" class="mk-input">
             <option value="y">Top and bottom</option>
