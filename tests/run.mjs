@@ -347,11 +347,35 @@ for (const split of ['separate', 'lineup']) {
       const ms = wall.map((p) => { const me = new wasm.Mesh({ numProp: 3, vertProperties: p.positions, triVerts: p.indices }); me.merge(); return new wasm.Manifold(me); });
       for (const m of ms) assert(m.decompose().length === 1, 'piece whole');
       for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) assert(clash(ms[a], ms[b]) < 0.05, `pieces ${a} and ${b} overlap (${screws})`);
-      if (split === 'lineup') assert(wall[0].positions.length > 0 && asm.notes.some((n) => /tongue with a peg/.test(n)), 'line-up note');
+      if (split === 'lineup') assert(asm.notes.some((n) => /dovetail/.test(n)), 'line-up note');
       for (const m of ms) { const bb = m.boundingBox(); assert(bb.max[0] - bb.min[0] <= 270 && bb.max[1] - bb.min[1] <= 270, 'each fits the bed'); m.delete(); }
     }
   });
 }
+test('line-up dovetails: in the gap, alternating, locked apart, free to the front, brackets untouched', () => {
+  const C = byId('ugreen-cm953'), S = byId('glinet-slate7');
+  for (const [side, bars] of [['right', 3], ['above', 2], ['right', 'solid']]) {
+    const items = [dev(C, { level: 1 }), dev(S, { level: 1, next: 0, side, align: 'start', gap: 20, bars })];
+    const lined = buildLayout(wasm, items, { split: 'lineup' }), apart = buildLayout(wasm, items, { split: 'separate' });
+    const M = (p) => { const me = new wasm.Mesh({ numProp: 3, vertProperties: p.positions, triVerts: p.indices }); me.merge(); return new wasm.Manifold(me); };
+    const [A, B] = lined.parts.slice(0, 2).map(M), [A0, B0] = apart.parts.slice(0, 2).map(M);
+    assert(clash(A, B) < 0.05, 'pieces overlap');
+    const ax = side === 'right' ? [1, 0, 0] : [0, 1, 0];
+    const away = B.translate(ax.map((v) => v * 1)), front = B.translate([0, 0, 12]), across = B.translate(side === 'right' ? [0, 1, 0] : [1, 0, 0]);
+    assert(clash(away, A) > 1, `${side} ${bars}: dovetails keep it from pulling apart`);
+    assert(clash(across, A) > 1, `${side} ${bars}: dovetails keep it lined up`);
+    assert(clash(front, A) < 0.05, `${side} ${bars}: drops on from the front`);
+    // inside each bracket's own outline, nothing was cut away
+    for (const [P, P0, R] of [[A, A0, lined.rects[0]], [B, B0, lined.rects[1]]]) {
+      const box = wasm.Manifold.cube([R[2] - R[0] - 2, R[3] - R[1] - 2, 100]).translate([R[0] + 1, R[1] + 1, -1]);
+      const v = P.intersect(box).volume(), v0 = P0.intersect(box).volume();
+      assert(Math.abs(v - v0) < 1, `${side} ${bars}: bracket cut by ${Math.round(v0 - v)} mm3`);
+      box.delete();
+    }
+    assert(lined.notes.some((n) => /dovetail/.test(n)), 'note');
+    for (const m of [A, B, A0, B0, away, front, across]) m.delete();
+  }
+});
 for (const mount of ['arm', 'monitor']) {
   test(`VESA ${mount} mount`, () => {
     const A = byId('ugreen-cm953');

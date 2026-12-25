@@ -1132,7 +1132,7 @@ function sharedPlate(wasm, cradles, outers, o, keep, joins = new Map(), split = 
     pieceHoles.push(c.holes.filter((/** @type {number[]} */ h) => !others.some((r) => inside(h[0], h[1], r))));
   });
   // short bars join brackets that face each other across a gap; the rest of the gap stays open for air and cords
-  const W = 12;
+  const W = split === 'lineup' ? 16 : 12;
   /** @type {{ r: number[], i: number, j: number, axis: 'x'|'y', edgeB: number, sg: number }[]} */
   const barList = [];
   for (let i = 0; i < outers.length; i++) for (let j = i + 1; j < outers.length; j++) {
@@ -1185,46 +1185,57 @@ function sharedPlate(wasm, cradles, outers, o, keep, joins = new Map(), split = 
     return { parts: [fromManifold(keep(Manifold.union(solids)))], holes, notes };
   }
 
-  // split: each device's bracket is its own piece; with line-up pieces, each bar belongs to one bracket and ends in a
-  // thin tongue with a peg that slides under the other bracket's edge into a pocket, so the two line up on the wall
+  // split: each device's bracket is its own piece. With line-up pieces, each bar splits in the middle of the gap and its
+  // halves join with a dovetail: the tail on one half drops into the socket on the other from the front, so the pieces
+  // line up on the wall. Every other dovetail points the other way, and nothing is cut into either bracket.
   const extra = pieces.map(() => /** @type {any[]} */ ([]));
   const cuts = pieces.map(() => /** @type {any[]} */ ([]));
-  const tongue = 7, tz = Math.max(1.6, o.plate * 0.45), pegR = 1.75, gapC = 0.3;
+  let tails = 0, skipped = 0;
   if (split === 'lineup') {
-    for (const { r, i, j, axis, edgeB: outerEdge, sg } of barList) {
-      // where j's piece actually starts along this bar (a plate edge can reach into the gap)
-      let edgeB = outerEdge;
-      {
-        const far = sg > 0 ? 1 : 0;
-        const col = axis === 'y'
-          ? cube([r[0], sg > 0 ? r[1] : outerEdge - 60, -1], [r[2], sg > 0 ? outerEdge + 60 : r[3], o.plate + 1])
-          : cube([sg > 0 ? r[0] : outerEdge - 60, r[1], -1], [sg > 0 ? outerEdge + 60 : r[2], r[3], o.plate + 1]);
-        const hit = keep(pieces[j].intersect(col));
-        if (hit.volume() > 0.5) {
-          const bb = hit.boundingBox(), k = axis === 'y' ? 1 : 0;
-          edgeB = sg > 0 ? bb.min[k] : bb.max[k];
+    const { CrossSection } = wasm;
+    const neck = 6, tip = 10, cl = 0.2;
+    /** a prism over a polygon given in (along, across) coordinates */
+    const prism = (/** @type {number[][]} */ pts, /** @type {'x'|'y'} */ axis) => {
+      const xy = pts.map(([t, u]) => (axis === 'y' ? [u, t] : [t, u]));
+      // keep the winding counterclockwise
+      let area = 0;
+      for (let k = 0; k < xy.length; k++) { const [x0, y0] = xy[k], [x1, y1] = xy[(k + 1) % xy.length]; area += x0 * y1 - x1 * y0; }
+      if (area < 0) xy.reverse();
+      return keep(keep(new CrossSection([xy])).extrude(o.plate));
+    };
+    const pairs = new Map();
+    for (const bar of barList) { const key = `${bar.i}-${bar.j}`; if (!pairs.has(key)) pairs.set(key, []); pairs.get(key).push(bar); }
+    for (const list of pairs.values()) {
+      const { i, j, axis } = list[0];
+      const a = outers[i], b = outers[j];
+      // low and high pieces along the gap's axis
+      const k = axis === 'y' ? 1 : 0;
+      const [lo, hi] = a[k] < b[k] ? [i, j] : [j, i];
+      const loEdge = outers[lo][k + 2], hiEdge = outers[hi][k];
+      const m = (loEdge + hiEdge) / 2;
+      const depth = Math.min(6, (hiEdge - loEdge) / 2 - 1.5);
+      let n = 0;
+      for (const { r } of list.sort((p, q) => (axis === 'y' ? p.r[0] - q.r[0] : p.r[1] - q.r[1]))) {
+        const [u0, u1] = axis === 'y' ? [r[0], r[2]] : [r[1], r[3]];
+        const lowHalf = axis === 'y' ? cube([u0, loEdge - 3, 0], [u1, m - 0.1, o.plate]) : cube([loEdge - 3, u0, 0], [m - 0.1, u1, o.plate]);
+        const highHalf = axis === 'y' ? cube([u0, m + 0.1, 0], [u1, hiEdge + 3, o.plate]) : cube([m + 0.1, u0, 0], [hiEdge + 3, u1, o.plate]);
+        extra[lo].push(lowHalf);
+        extra[hi].push(highHalf);
+        if (depth < 3) { skipped++; continue; }
+        // one dovetail on a bar; a solid join gets one about every 40 mm
+        const count = u1 - u0 > 3 * W ? Math.max(1, Math.floor((u1 - u0) / 40)) : 1;
+        for (let c = 0; c < count; c++) {
+          const uc = u0 + ((u1 - u0) * (c + 0.5)) / count;
+          const dir = n % 2 === 0 ? 1 : -1; // +1: the low piece owns the tail, pointing up the gap
+          n++;
+          const own = dir > 0 ? lo : hi, other = dir > 0 ? hi : lo;
+          const tail = prism([[m - dir * 0.1, uc - neck / 2], [m + dir * depth, uc - tip / 2], [m + dir * depth, uc + tip / 2], [m - dir * 0.1, uc + neck / 2]], axis);
+          const sock = prism([[m - dir * 0.2, uc - neck / 2 - cl], [m + dir * (depth + cl), uc - tip / 2 - cl], [m + dir * (depth + cl), uc + tip / 2 + cl], [m - dir * 0.2, uc + neck / 2 + cl]], axis);
+          extra[own].push(tail);
+          cuts[other].push(sock);
+          tails++;
         }
-        void far;
       }
-      // the bar from i's edge up to j's edge, then the tongue under j
-      const lo = axis === 'y' ? [r[0], r[1]] : [r[0], r[1]], hi = axis === 'y' ? [r[2], r[3]] : [r[2], r[3]];
-      const stop = edgeB - sg * gapC;
-      const barR = axis === 'y'
-        ? (sg > 0 ? [lo[0], lo[1], hi[0], stop] : [lo[0], stop, hi[0], hi[1]])
-        : (sg > 0 ? [lo[0], lo[1], stop, hi[1]] : [stop, lo[1], hi[0], hi[1]]);
-      extra[i].push(cube([barR[0], barR[1], 0], [barR[2], barR[3], o.plate]));
-      const t0 = edgeB - sg * gapC, t1 = edgeB + sg * tongue;
-      let [u0, u1] = axis === 'y' ? [r[0] + 0.5, r[2] - 0.5] : [r[1] + 0.5, r[3] - 0.5];
-      // a solid join's tongue stops short of the corners, where another tongue can come in from the side
-      if (u1 - u0 > 2 * (tongue + 3) + W) { const cut = u1 - u0 > 3 * W + 2 * (tongue + 3) ? tongue + 3 : 0; u0 += cut; u1 -= cut; }
-      const T = axis === 'y' ? [u0, Math.min(t0, t1), u1, Math.max(t0, t1)] : [Math.min(t0, t1), u0, Math.max(t0, t1), u1];
-      extra[i].push(cube([T[0], T[1], 0], [T[2], T[3], tz]));
-      const pc = edgeB + sg * tongue / 2, pu = (u0 + u1) / 2;
-      const [px, py] = axis === 'y' ? [pu, pc] : [pc, pu];
-      extra[i].push(keep(Manifold.cylinder(o.plate * 0.9 - tz + 0.01, pegR, pegR, 24).translate([px, py, tz - 0.01])));
-      // j: a pocket from the back for the tongue, and a hole for the peg
-      cuts[j].push(cube([T[0] - gapC, T[1] - gapC, -1], [T[2] + gapC, T[3] + gapC, tz + 0.2]));
-      cuts[j].push(keep(Manifold.cylinder(o.plate + 2, pegR + 0.3, pegR + 0.3, 24).translate([px, py, -1])));
     }
   }
   const parts = pieces.map((m, k) => {
@@ -1234,7 +1245,7 @@ function sharedPlate(wasm, cradles, outers, o, keep, joins = new Map(), split = 
   });
   const holes = pieceHoles.flat();
   notes.push(split === 'lineup'
-    ? `Each device’s bracket prints as its own piece with its own screws${barList.length ? `. ${barList.length} bars reach across the gaps, each ending in a thin tongue with a peg that slips into a pocket under the next bracket, so the pieces line up on the wall. Screw up the piece with the bars first, then slide the next one onto its tongues` : ''}.${trimNote}`
+    ? `Each device’s bracket prints as its own piece with its own screws${tails ? `. The bars split in the middle of each gap and join with ${tails} dovetail${tails > 1 ? 's' : ''}, every other one pointing the opposite way, so the pieces line up on the wall and can’t pull apart. Screw up one piece, then drop the next one onto its dovetails from the front` : ''}.${skipped ? ' Some gaps are too narrow for a dovetail, so those bars just meet in the middle.' : ''}${trimNote}`
     : `Each device’s bracket prints as its own piece with its own screws, with nothing joining them; space them as the preview shows.${trimNote}`);
   return { parts, holes, notes };
 }
