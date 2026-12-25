@@ -649,7 +649,7 @@ function showResult(asm, o) {
   const sc = SCREWS[/** @type {keyof typeof SCREWS} */ (state.screw)];
   const holes = asm.base.holes?.length ?? 0;
   const keyed = !state.vesaWall && (o.holeType === 'keyhole' || o.holeType === 'double');
-  if (keyed) li('ok', `${holes} keyhole slots. Drive ${holes} pan-head screws (about #8 or M4) into the wall, leaving the heads about 3 mm out, then hang the bracket on them and let it drop onto the narrow slots.`);
+  if (keyed) li('ok', `${holes} keyhole slots. Drive ${holes} pan-head screws (about #8 or M4) into the wall, leaving the heads about 7 mm out, hang the bracket on them, let it drop onto the narrow slots, then tighten the screws so the heads sit down in the recesses.`);
   else if (o.mount === 'wall' || state.vesaWall) li('ok', `${holes} wall screws, ${sc.label}${o.holeType === 'slot' ? ', in slots so you can slide it level' : ''}.${(o.screws === 'hidden' || o.screws === 'inside' || o.screws === 'both') && !state.vesaWall ? ' Screw the bracket up first; the device covers the inside screws.' : ''}`);
   else if (o.mount === 'ball') li('warn', 'Held by a 17 mm ball: it may be weak with heavy gear.');
   else li('ok', `${holes} M4 holes on the VESA ${(o.mountPattern ?? []).join(' and ')} pattern.`);

@@ -171,8 +171,8 @@ export function buildBracket(wasm, placed, options = {}) {
     const holes = [];
     /**
      * The cuts for one screw hole. Round: a countersunk hole. Slot: the same, stretched left and right so the bracket
-     * can be leveled. Keyhole: a hole the screw head passes through, a narrow slot above it, and a pocket behind for
-     * the head, so the bracket hangs on screws left standing out of the wall. Double keyhole: the head hole in the
+     * can be leveled. Keyhole: a hole the screw head passes through, a narrow slot above it, and a recess on the device
+     * side along the slot, like a counterbore, so the head ends up flush once the screw is tightened. Double keyhole: the head hole in the
      * middle with a narrow slot both up and down, so it hangs whichever way up the bracket goes.
      * @param {number} x @param {number} y @param {number} slot0 a slot length the screw style asks for @param {boolean} room clear the head's way up to the lips
      */
@@ -192,7 +192,9 @@ export function buildBracket(wasm, placed, options = {}) {
           : (khH ? [[hx, y], [hx + L, y]] : [[x, hy], [x, hy + L]]);
         out.push(cyl(o.plate + 2, headR, headR, hx, hy, -1));
         out.push(hullOf(ends, (cx, cy) => cyl(o.plate + 2, shankR, shankR, cx, cy, -1)));
-        out.push(hullOf(ends, (cx, cy) => cyl(headT + 1, headR, headR, cx, cy, -1)));
+        // the recess for the head is on the device side, like a counterbore, running the length of the slot
+        out.push(hullOf(ends, (cx, cy) => cyl(headT + 1, headR, headR, cx, cy, o.plate - headT)));
+        if (room) out.push(hullOf(ends, (cx, cy) => cyl(lipTop + 1, headR, headR, cx, cy, o.plate)));
         return out;
       }
       const slot = holeType === 'slot' ? Math.max(slot0, 6) : slot0;
@@ -205,7 +207,7 @@ export function buildBracket(wasm, placed, options = {}) {
       }
       return out;
     };
-    if ((holeType === 'keyhole' || holeType === 'double') && o.plate < 5.8) notes.push('Keyhole slots need room behind for the screw heads; make the plate at least 6 mm thick.');
+    if ((holeType === 'keyhole' || holeType === 'double') && o.plate < 5.8) notes.push('Keyhole slots need room for the screw heads in their recess; make the plate at least 6 mm thick.');
     const earLen0 = Math.max(12, o.headD / 2 + 8);
     const earW = Math.max(16, o.headD + 7);
     // ears on the top and bottom run long enough for a keyhole along them; ears on the sides get wide enough

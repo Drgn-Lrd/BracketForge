@@ -443,7 +443,7 @@ export function buildLayout(wasm, items0, options = {}) {
   const early = [];
   if ((o.holeType === 'keyhole' || o.holeType === 'double') && (!o.mount || o.mount === 'wall') && o.plate < 6) {
     o.plate = 6;
-    early.push('The back plate is 6 mm thick so the screw heads fit in the pocket behind each keyhole slot.');
+    early.push('The back plate is 6 mm thick so the screw heads sit down in the recess along each keyhole slot.');
   }
   const { Manifold } = wasm;
   const trash = [];

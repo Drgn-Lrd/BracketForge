@@ -467,7 +467,7 @@ test('8 around: a screw at each corner and the middle of every side', () => {
   }
   assert(!bad.length, bad.slice(0, 8).join('; ') + (bad.length > 8 ? ` …and ${bad.length - 8} more` : ''));
 });
-test('keyhole and double keyhole slots: closed in, with lips over the heads, either direction', () => {
+test('keyhole and double keyhole slots: closed in, lips under a device-side recess, either direction', () => {
   const bad = [];
   const headD = 8.5, screwD = 4.5, plate = 6;
   const headR = headD / 2 + 0.3, L = headR + 4, shankR = screwD / 2;
@@ -478,10 +478,16 @@ test('keyhole and double keyhole slots: closed in, with lips over the heads, eit
     for (const [x, y] of r.holes) {
       const rests = holeType === 'double' ? (side ? [[x - L, y, -1], [x + L, y, 1]] : [[x, y - L, -1], [x, y + L, 1]]) : (side ? [[x + L / 2, y, 1]] : [[x, y + L / 2, 1]]);
       for (const [rx, ry, sg] of rests) {
-        // lips on both sides of the shank, above the head pocket
+        // lips on both sides of the shank, under the head's recess on the device side
+        const z1 = plate - 3.4 - 0.2;
         const lip = side
-          ? [materialIn(r, [rx - 0.5, ry + shankR + 0.4, 3.6], [rx + 0.5, ry + headR - 0.4, plate - 0.2]), materialIn(r, [rx - 0.5, ry - headR + 0.4, 3.6], [rx + 0.5, ry - shankR - 0.4, plate - 0.2])]
-          : [materialIn(r, [rx + shankR + 0.4, ry - 0.5, 3.6], [rx + headR - 0.4, ry + 0.5, plate - 0.2]), materialIn(r, [rx - headR + 0.4, ry - 0.5, 3.6], [rx - shankR - 0.4, ry + 0.5, plate - 0.2])];
+          ? [materialIn(r, [rx - 0.5, ry + shankR + 0.4, 0.2], [rx + 0.5, ry + headR - 0.4, z1]), materialIn(r, [rx - 0.5, ry - headR + 0.4, 0.2], [rx + 0.5, ry - shankR - 0.4, z1])]
+          : [materialIn(r, [rx + shankR + 0.4, ry - 0.5, 0.2], [rx + headR - 0.4, ry + 0.5, z1]), materialIn(r, [rx - headR + 0.4, ry - 0.5, 0.2], [rx - shankR - 0.4, ry + 0.5, z1])];
+        // and the recess is open on the device side, not against the wall
+        const recess = side
+          ? materialIn(r, [rx - 0.5, ry + shankR + 0.4, plate - 3.2], [rx + 0.5, ry + headR - 0.4, plate - 0.1])
+          : materialIn(r, [rx + shankR + 0.4, ry - 0.5, plate - 3.2], [rx + headR - 0.4, ry + 0.5, plate - 0.1]);
+        if (recess > 0.05) lip.push(0);
         // closed beyond the end of the slot
         const end = side
           ? materialIn(r, [rx + sg * (headR + 0.6) - 0.5, ry - 1, 0.5], [rx + sg * (headR + 0.6) + 0.5, ry + 1, plate - 0.5])
