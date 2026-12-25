@@ -450,6 +450,23 @@ test('6 and 8 screws, and inside plus outside with snap-off ears', () => {
   assert(materialIn(r, [x - 2, oy1 + 0.5, 1.2], [x + 2, oy1 + 1.3, 4]) < 0.5, 'groove above it');
   void P;
 });
+test('8 around: a screw at each corner and the middle of every side', () => {
+  const bad = [];
+  for (const d of [...PRESETS, customDevice()]) for (const screws of ['hidden', 'inside', 'outside', 'plate', 'both']) {
+    const r = buildBracket(wasm, place(d, { wallFace: d.wallFace, downFace: d.downFace, z0: 4 }), { screws, hold: 'wrap', screwCount: 8, screwRing: true });
+    const h = r.holes;
+    const want = screws === 'both' ? 16 : 8;
+    let close = false;
+    for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (Math.hypot(h[i][0] - h[j][0], h[i][1] - h[j][1]) < 9) close = true;
+    // every side has three: count holes in the outer third bands on each side
+    const xs = h.map((q) => q[0]), ys = h.map((q) => q[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const near = (v, e) => Math.abs(v - e) < 0.25 * Math.min(x1 - x0, y1 - y0);
+    const sides = [h.filter((q) => near(q[0], x0)).length, h.filter((q) => near(q[0], x1)).length, h.filter((q) => near(q[1], y0)).length, h.filter((q) => near(q[1], y1)).length];
+    if (h.length !== want || close || sides.some((n) => n < 3)) bad.push(`${d.id} ${screws}: ${h.length} holes, sides ${sides.join('/')}${close ? ' (too close)' : ''}`);
+  }
+  assert(!bad.length, bad.slice(0, 8).join('; ') + (bad.length > 8 ? ` …and ${bad.length - 8} more` : ''));
+});
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');
