@@ -247,6 +247,49 @@ test('stack GS308 + VESA 75/100 plate', () => {
   corridorsClear(lifted(asm.parts[1]), asm.placed[0]);
   corridorsClear(asm.parts[0], asm.placed[0]);
 });
+/** A part as a manifold where it sits on the wall. */
+const solidAt = (part) => {
+  const me = new wasm.Mesh({ numProp: 3, vertProperties: part.positions, triVerts: part.indices });
+  me.merge();
+  return new wasm.Manifold(me).translate([0, 0, part.lift]);
+};
+const clash = (a, b) => { const i = a.intersect(b); const v = i.volume(); i.delete(); return v; };
+for (const [attach, slide] of [['snap', 'down'], ['track', 'down'], ['screw', 'down'], ['track', 'left']]) {
+  test(`three deep: CM953, Slate 7 on it, VESA plate on the Slate (${attach}${attach === 'track' ? ' ' + slide : ''})`, () => {
+    const A = byId('ugreen-cm953'), B = structuredClone(byId('glinet-slate7'));
+    B.antennas = 'raised';
+    const asm = buildLayout(wasm, [dev(A, { level: 1 }), dev(B, { level: 2, on: 0, next: null, align: 'center', alignY: 'start' }),
+      { kind: 'vesa', patterns: [75, 100], level: 2, on: 1, next: null, align: 'center', alignY: 'center', attach, slide }], { hold: 'wrap' });
+    assert(asm.parts.length === 3, 'want wall bracket, Slate cradle and VESA plate, got ' + asm.parts.map((p) => p.name).join(', '));
+    assert(asm.placed.length === 2, 'both devices placed');
+    const [w, v, sl] = [asm.parts[0], asm.parts.find((p) => /^VESA/.test(p.name)), asm.parts.find((p) => /Slate 7 stacked/.test(p.name))];
+    assert(v && sl, 'parts named');
+    assert(v.lift > sl.lift, 'the VESA plate sits in front of the Slate cradle');
+    const W = solidAt(w), V = solidAt(v), S = solidAt(sl);
+    assert(clash(V, S) < 0.5 && clash(S, W) < 0.5, 'parts overlap');
+    if (attach === 'track' && slide === 'down') {
+      for (let dy = 0; dy <= 60; dy += 5) { const m = V.translate([0, dy, 0]); assert(clash(m, S) < 0.5, 'slides out upward clear at ' + dy); m.delete(); }
+      const dn = V.translate([0, -2, 0]), up = V.translate([0, 0, 1.5]);
+      assert(clash(dn, S) > 5, 'stops at the bottom');
+      assert(clash(up, S) > 5, 'hooks keep it from coming off');
+      dn.delete(); up.delete();
+    }
+    if (attach === 'track' && slide === 'left') assert(asm.notes.some((n) => /snaps on with clips instead/.test(n)), 'a VESA plate taller than the Slate cradle falls back to clips');
+    if (attach === 'screw') assert(asm.notes.some((n) => /M3 flat-head/.test(n)), 'screw note');
+    W.delete(); V.delete(); S.delete();
+  });
+}
+test('a VESA plate beside a stacked device keeps the device', () => {
+  const A = byId('ugreen-cm953'), B = byId('glinet-slate7');
+  const asm = buildLayout(wasm, [dev(A, { level: 1 }), dev(B, { level: 2, on: 0, next: null, align: 'center', alignY: 'start' }),
+    { kind: 'vesa', patterns: [75, 100], level: 2, on: 0, next: 1, side: 'right', align: 'start', gap: 10 }], {});
+  assert(asm.placed.length === 2 && asm.parts.length === 2 && /Slate 7 and VESA/.test(asm.parts[1].name), asm.parts.map((p) => p.name).join(', '));
+});
+test('nothing stacks on a VESA plate', () => {
+  const A = byId('ugreen-cm953'), B = byId('glinet-slate7');
+  const asm = buildLayout(wasm, [dev(A, { level: 1 }), { kind: 'vesa', patterns: [100], level: 2, on: 0, next: null }, dev(B, { level: 2, on: 1, next: null })], {});
+  assert(asm.notes.some((n) => /Nothing stacks on a VESA plate/.test(n)) && asm.placed.length === 1, 'left out');
+});
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');

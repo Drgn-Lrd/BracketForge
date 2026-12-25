@@ -257,7 +257,7 @@ function removeItem(g) {
   state.items.forEach((it, k) => {
     const old = k + 1;
     if (old === g) return;
-    if (it.level === 2 && dropped.has(it.on)) { dropped.add(old); return; } // its base is gone
+    if (it.level > 1 && dropped.has(it.on)) { dropped.add(old); return; } // its base is gone
     map.set(old, n++);
     keepList.push(it);
   });
@@ -267,7 +267,7 @@ function removeItem(g) {
       it.next = it.next == null ? null : map.get(it.next) ?? (it.level === 1 ? 0 : null);
     }
     if (it.on != null) it.on = map.get(it.on) ?? 0;
-    if (it.level === 2 && it.next == null) { it.align = it.align ?? 'center'; it.alignY = it.alignY ?? 'start'; }
+    if (it.level > 1 && it.next == null) { it.align = it.align ?? 'center'; it.alignY = it.alignY ?? 'start'; }
   }
   state.items = keepList;
   renderItems();
@@ -282,6 +282,7 @@ function layoutItems() {
     out.push({
       kind: it.kind, device: it.device, patterns: patternsText(it.patterns ?? '75,100'), wallFace: it.wallFace, downFace: it.downFace,
       level: it.level, on: it.on, next: it.next, side: it.side, align: it.align, alignY: it.alignY, gap: it.gap, dx: it.dx, dy: it.dy,
+      attach: it.attach ?? 'snap', slide: it.slide ?? 'down',
     });
   }
   return out;
@@ -328,7 +329,7 @@ function renderItems() {
     /** @type {[string, string][]} */
     const presetOpts = PRESETS.map((p) => [p.id, p.name]);
     presetOpts.push(['custom', 'My own measurements']);
-    if (it.level === 2) presetOpts.push(['vesa', 'VESA plate (for a mini PC’s VESA bracket)']);
+    if (it.level > 1) presetOpts.push(['vesa', 'VESA plate (for a mini PC’s VESA bracket)']);
     card.append(selectRow('Device', presetOpts, it.kind === 'vesa' ? 'vesa' : it.device.id, (v) => {
       if (v === 'vesa') it.kind = 'vesa';
       else {
@@ -343,6 +344,10 @@ function renderItems() {
     }));
     if (it.kind === 'vesa') {
       card.append(selectRow('Hole pattern', [['75,100', '75 and 100 mm'], ['100', '100 mm'], ['75', '75 mm']], it.patterns ?? '75,100', (v) => { it.patterns = v; schedule(); }));
+      const fix = el('div', { class: 'row2' });
+      fix.append(selectRow('Holds on by', [['snap', 'Snapping in (clips)'], ['track', 'Sliding into a track'], ['screw', 'Screws into tabs']], it.attach ?? 'snap', (v) => { it.attach = v; renderItems(); schedule(); }));
+      if (it.attach === 'track') fix.append(selectRow('Slides', [['down', 'Down from the top'], ['left', 'Sideways, to the left'], ['right', 'Sideways, to the right']], it.slide ?? 'down', (v) => { it.slide = v; schedule(); }));
+      card.append(fix);
     } else {
       const sizes = el('div', { class: 'row3' });
       for (const [key, label] of /** @type {const} */ ([['w', 'Width'], ['d', 'Depth'], ['h', 'Height']])) {
@@ -367,15 +372,19 @@ function renderItems() {
     /** @type {[string, string][]} */
     const where = [];
     for (let j = 0; j < g; j++) if (levelOf(j) === 1) where.push([`wall:${j}`, `On the wall, beside ${itemName(j)}`]);
-    for (let j = 0; j < g; j++) if (levelOf(j) === 1) where.push([`on:${j}`, `Stacked on ${itemName(j)}`]);
-    for (let j = 1; j < g; j++) if (levelOf(j) === 2) where.push([`next:${j}`, `Stacked beside ${itemName(j)}, on ${itemName(state.items[j - 1].on)}`]);
+    const isDevice = (/** @type {number} */ j) => j === 0 || state.items[j - 1].kind === 'device';
+    for (let j = 0; j < g; j++) if (isDevice(j)) where.push([`on:${j}`, `Stacked on ${itemName(j)}`]);
+    for (let j = 1; j < g; j++) if (levelOf(j) > 1) where.push([`next:${j}`, `Stacked beside ${itemName(j)}, on ${itemName(state.items[j - 1].on)}`]);
     const cur = it.level === 1 ? `wall:${it.next ?? 0}` : it.next == null ? `on:${it.on}` : `next:${it.next}`;
     card.append(selectRow('Where', where, cur, (v) => {
       const [kind, num] = v.split(':');
       const j = Number(num);
       if (kind === 'wall') { it.level = 1; it.on = null; it.next = j; }
-      else if (kind === 'on') { it.level = 2; it.on = j; it.next = null; it.align = 'center'; it.alignY = 'start'; }
-      else { it.level = 2; it.on = state.items[j - 1].on; it.next = j; it.align = 'start'; }
+      else if (kind === 'on') { it.level = levelOf(j) + 1; it.on = j; it.next = null; it.align = 'center'; it.alignY = 'start'; }
+      else { it.level = levelOf(j); it.on = state.items[j - 1].on; it.next = j; it.align = 'start'; }
+      // anything stacked on this one sits one level further out
+      const relevel = (/** @type {number} */ b) => state.items.forEach((s, m) => { if (s.level > 1 && s.on === b) { s.level = levelOf(b) + 1; relevel(m + 1); } });
+      relevel(g);
       if (it.level === 1 && it.kind === 'vesa') { it.kind = 'device'; }
       renderItems();
       schedule();

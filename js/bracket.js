@@ -32,7 +32,7 @@
  * @property {number[][]} [topHoles] countersunk M3 holes through the plate, from the device side
  * @property {boolean} [ventWindows] open the plate under vents on the face against the wall (default off: solid)
  * @property {number[][]} [windows] extra openings through the plate [x0, y0, x1, y1]
- * @property {{ side: 'left'|'right'|'down'|'up', a: number, w: number, plateTop: number }[]} [clips]
+ * @property {{ side: 'left'|'right'|'down'|'up', a: number, w: number, plateTop: number, type?: 'snap'|'hook'|'screw', z0?: number, stop?: 'lo'|'hi', lock?: boolean }[]} [clips]
  *   flexing arms just outside the walls that hook over the edge of a stacked part's plate
  */
 
@@ -516,10 +516,42 @@ export function buildBracket(wasm, placed, options = {}) {
     if (o.clips?.length) {
       const arms = [];
       const t = 2.4, gap = CLIP_GAP, s = o.snap;
+      const pilots = [];
       for (const c of o.clips) {
         const vert = c.side === 'left' || c.side === 'right';
         const e = c.side === 'left' ? ox0 : c.side === 'right' ? ox1 : c.side === 'down' ? oy0 : oy1;
         const sg = c.side === 'left' || c.side === 'down' ? 1 : -1; // inward
+        if (c.type === 'screw' || c.type === 'hook') {
+          const a0 = c.a - c.w / 2, a1 = c.a + c.w / 2;
+          const B = (/** @type {number} */ n0, /** @type {number} */ n1, /** @type {number} */ z0, /** @type {number} */ z1, b0 = a0, b1 = a1) => {
+            const lo = Math.min(n0, n1), hi = Math.max(n0, n1);
+            return vert ? box([lo, b0, z0], [hi, b1, z1]) : box([b0, lo, z0], [b1, hi, z1]);
+          };
+          const at = (/** @type {number} */ n) => (vert ? [n, c.a] : [c.a, n]);
+          if (c.type === 'screw') {
+            // a solid tab against the outside of the wall, up to where the stacked plate rests, with a pilot hole for an M3
+            arms.push(B(e + sg * 0.5, e - sg * 7.6, 0, c.z0 - 0.2));
+            const [px, py] = at(e - sg * 3.8);
+            pilots.push(keep(Manifold.cylinder(14, 1.25, 1.25, SEG).translate([px, py, c.z0 - 14.1])));
+          } else {
+            // a rigid hook: the stacked plate's edge slides under its lip
+            const t3 = 3, reach = gap + 4, lipT = 2;
+            const inner = e - sg * gap, outer = inner - sg * t3;
+            const zh = c.plateTop + 0.25, top = zh + lipT;
+            arms.push(B(inner, outer, 0, top));
+            arms.push(B(outer, e + sg * 1, 0, o.plate));
+            arms.push(B(outer, inner + sg * reach, zh, top));
+            if (c.stop) {
+              const [s0, s1] = c.stop === 'lo' ? [a0, a0 + 2.5] : [a1 - 2.5, a1];
+              arms.push(B(inner, inner + sg * reach, c.z0 - 0.4, top, s0, s1));
+            }
+            if (c.lock) {
+              const [px, py] = at(e + sg * 2);
+              pilots.push(keep(Manifold.cylinder(lipT + 2, 1.7, 1.7, SEG).translate([px, py, zh - 1])));
+            }
+          }
+          continue;
+        }
         const inner = e - sg * gap, outer = inner - sg * t;
         const zh = c.plateTop + 0.15; // underside of the hook
         const top = zh + 0.6 + s + 0.8;
@@ -540,6 +572,7 @@ export function buildBracket(wasm, placed, options = {}) {
         arms.push(hull(pts));
       }
       part = keep(Manifold.union([part, ...arms]));
+      if (pilots.length) part = keep(part.subtract(keep(Manifold.union(pilots))));
     }
 
     const mesh = part.getMesh();

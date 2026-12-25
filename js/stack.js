@@ -70,8 +70,11 @@ import { buildBracket, DEFAULTS, CLIP_GAP } from './bracket.js';
  * @property {number[]} [patterns] VESA hole squares, for kind 'vesa'
  * @property {Face} [wallFace] the face toward the wall (or toward the device it stacks on)
  * @property {Face} [downFace]
- * @property {1|2} level 1 = on the wall, 2 = stacked in front of a level-1 device
- * @property {number | null} [on] for level 2: the level-1 item it stacks on
+ * @property {number} level 1 = on the wall, 2 or more = stacked in front of the device `on` (worked out from `on`)
+ * @property {number | null} [on] for stacked items: the device it stacks on (on the wall or itself stacked)
+ * @property {'snap'|'track'|'screw'} [attach] VESA plate: snaps on with clips, slides into a track, or screws on
+ * @property {'down'|'left'|'right'} [slide] VESA plate on a track: which way it slides in
+ * @property {boolean} [skip] set while building for items that are left out
  * @property {number | null} [next] the item it sits beside (same level, same base); null = lined up on its base
  * @property {'right'|'left'|'above'|'below'} [side] where it sits from `next`
  * @property {'start'|'center'|'end'} [align] beside: lines up bottoms/centers/tops (left or right of it) or
@@ -160,21 +163,22 @@ function footprint(it, o) {
 /**
  * Lay out every item, in order: each one beside an earlier one on its level, or lined up on its base.
  * @param {MountItem[]} items @param {BracketOptions} o @param {(i: number) => number[] | null} baseRect level-2 base rects
- * @param {number} level @param {number | null} on
+ * @param {number | null} on null = the wall row, else the device the stacked ones sit on
  * @param {Map<number, number[]>} rects filled in
  * @param {string[]} notes
  */
-function layOut(items, o, baseRect, level, on, rects, notes) {
+function layOut(items, o, baseRect, on, rects, notes) {
   items.forEach((it, i) => {
-    if (it.level !== level || (level === 2 && it.on !== on)) return;
+    if (it.skip) return;
+    if (on == null ? it.level !== 1 : it.level === 1 || it.on !== on) return;
     const { w, h } = footprint(it, o);
     const dx = it.dx ?? 0, dy = it.dy ?? 0;
     let r;
     const ref = it.next != null ? rects.get(it.next) : null;
     if (ref) {
       r = rectBeside(ref, w, h, it.side ?? 'right', it.align ?? 'center', it.gap ?? 10);
-    } else if (level === 2) {
-      r = rectOn(/** @type {number[]} */ (baseRect(/** @type {number} */ (on))), w, h, it.align ?? 'center', it.alignY ?? 'start');
+    } else if (on != null) {
+      r = rectOn(/** @type {number[]} */ (baseRect(on)), w, h, it.align ?? 'center', it.alignY ?? 'start');
     } else {
       if (i !== 0) notes.push(`${shortName(it)} had nothing to sit beside, so it’s lined up on ${shortName(items[0])}.`);
       r = i === 0 ? [-w / 2, -h / 2, w / 2, h / 2] : rectBeside(/** @type {number[]} */ (rects.get(0)), w, h, 'right', 'center', 10);
@@ -249,9 +253,16 @@ function fromManifold(m) {
  * @param {number} restZ where the stacked part rests @param {number} plate its plate thickness if nothing is slotted
  * @param {boolean} vesa @param {'wrap'|'snap'} hold @param {BracketOptions} o @param {string[]} notes
  */
-function chooseClips(P0, outer, T, restZ, plate, vesa, hold, o, notes) {
+function chooseClips(P0, outer, T, restZ, plate, vesa, hold, o, notes, mode = { attach: 'snap', slide: 'down' }) {
   const [ox0, oy0, ox1, oy1] = outer;
   const over = { left: T[0] < ox0 - 0.01, right: T[2] > ox1 + 0.01, down: T[1] < oy0 - 0.01, up: T[3] > oy1 + 0.01 };
+  let attach = mode.attach;
+  /** @type {('left'|'right'|'down'|'up')[]} */
+  const trackSides = mode.slide === 'down' ? ['left', 'right'] : ['down', 'up'];
+  if (attach === 'track' && trackSides.some((sd) => over[sd])) {
+    notes.push(`The stacked part is ${mode.slide === 'down' ? 'wider' : 'taller'} than the bracket under it, so its edges can’t ride in a track ${mode.slide === 'down' ? 'down the sides' : 'along the top and bottom'}; it snaps on with clips instead.${mode.slide === 'down' ? '' : ' Sliding down may fit.'}`);
+    attach = 'snap';
+  }
   /** @param {'left'|'right'|'down'|'up'} side @param {boolean} [overVents] @param {boolean} [corner] */
   const placeOn = (side, overVents = false, corner = false) => {
     const w = corner ? 8 : 12, marg = corner ? 1.5 : o.margin + 1, end = corner ? 0.5 : 3;
@@ -268,7 +279,7 @@ function chooseClips(P0, outer, T, restZ, plate, vesa, hold, o, notes) {
     return out.map((a) => ({ side, a, w, plateTop: 0 }));
   };
   /** @type {('left'|'right'|'down'|'up')[]} */
-  const allowed = ['left', 'right', 'down'];
+  const allowed = attach === 'track' ? trackSides : ['left', 'right', 'down'];
   const pick = (/** @type {boolean} */ overVents, corner = false) => allowed.flatMap((sd) => placeOn(sd, overVents, corner));
   const paired = (/** @type {{ side: string }[]} */ c) => {
     const sd = new Set(c.map((x) => x.side));
@@ -294,6 +305,12 @@ function chooseClips(P0, outer, T, restZ, plate, vesa, hold, o, notes) {
     const up = [...pick(true, true), ...placeOn('up', true, true)];
     if (paired(up)) clips = up;
   }
+  if (attach === 'track' && !paired(clips) && !(mode.slide !== 'down' && paired([...clips, ...placeOn('up', true, true)]))) {
+    notes.push(`There’s no free spot for hooks on both ${mode.slide === 'down' ? 'sides' : 'the top and bottom'} of the bracket under it, so the stacked part snaps on with clips instead.`);
+    return chooseClips(P0, outer, T, restZ, plate, vesa, hold, o, notes, { attach: 'snap', slide: 'down' });
+  }
+  if (attach === 'track' && mode.slide !== 'down' && !paired(clips)) clips = [...clips, ...placeOn('up', true, true)];
+  if (attach !== 'snap' && clips.length) return trackOrScrew(clips, attach, mode.slide, outer, T, restZ, plate);
   if (!clips.length) notes.push(hold === 'wrap'
     ? 'Every free edge is ports or antennas, and the top end has to stay open for the device to slide in, so there’s nowhere for clips. Choose snap in, shift the stacked part, or turn a device.'
     : 'Every edge is ports or antennas, so there’s nowhere for clips. Shift the stacked part or turn a device.');
@@ -310,18 +327,111 @@ function chooseClips(P0, outer, T, restZ, plate, vesa, hold, o, notes) {
     plain.has('right') ? ox1 + g : Math.max(T[2], ox1 + (over.right || has('right') ? 5 : 0)),
     plain.has('up') ? oy1 + g : Math.max(T[3], oy1),
   ];
-  return { clips, over, slotted, thick, plateRect };
+  return { clips, over, slotted, thick, plateRect, attach: 'snap', holes: [], notches: [] };
 }
 
 /**
- * Any number of devices: some flat on the wall on one shared plate, others stacked in front of them on clip-on
- * parts. A wall device can carry several stacked ones. Only the four (or more) wall screws hold anything.
+ * Hooks for a track, or tabs for screws, at the spots chooseClips found.
+ * Track: rigid hooks over the stacked part's edges; the hook at the far end of each side is closed, and the plate's
+ * edge is cut back beyond it so the closed end stops it. Screw: a solid tab outside the wall with a pilot hole, and a
+ * countersunk hole in the plate above it.
+ * @param {any[]} clips @param {'track'|'screw'} attach @param {'down'|'left'|'right'} slide
+ * @param {number[]} outer @param {number[]} T @param {number} restZ @param {number} plate
+ */
+function trackOrScrew(clips, attach, slide, outer, T, restZ, plate) {
+  const [ox0, oy0, ox1, oy1] = outer;
+  const edge = (/** @type {string} */ sd) => (sd === 'left' ? ox0 : sd === 'right' ? ox1 : sd === 'down' ? oy0 : oy1);
+  const inward = (/** @type {string} */ sd) => (sd === 'left' || sd === 'down' ? 1 : -1);
+  const has = (/** @type {string} */ sd) => clips.some((c) => c.side === sd);
+  const thick = plate;
+  /** @type {{ x: number, y: number, d: number, head: number }[]} */
+  const holes = [];
+  /** @type {number[][]} */
+  const notches = [];
+  const out = attach === 'track' ? CLIP_GAP - 0.2 : 8.5; // how far the plate reaches past the wall on a side with hooks or tabs
+  const plateRect = [
+    has('left') ? Math.min(T[0], ox0 - out) : Math.min(T[0], ox0),
+    has('down') ? Math.min(T[1], oy0 - out) : Math.min(T[1], oy0),
+    has('right') ? Math.max(T[2], ox1 + out) : Math.max(T[2], ox1),
+    has('up') ? Math.max(T[3], oy1 + out) : Math.max(T[3], oy1),
+  ];
+  if (attach === 'track') {
+    plateRect[0] = has('left') ? ox0 - out : plateRect[0];
+    plateRect[2] = has('right') ? ox1 + out : plateRect[2];
+    if (slide !== 'down') { plateRect[1] = oy0 - out; plateRect[3] = oy1 + out; }
+  }
+  const far = slide === 'right' ? 'hi' : 'lo'; // the end it slides toward
+  for (const c of clips) {
+    c.type = attach === 'track' ? 'hook' : 'screw';
+    c.plateTop = restZ + thick;
+    c.z0 = restZ;
+    const e = edge(c.side), sg = inward(c.side), vert = c.side === 'left' || c.side === 'right';
+    const at = (/** @type {number} */ n, /** @type {number} */ a) => (vert ? { x: n, y: a } : { x: a, y: n });
+    if (attach === 'screw') holes.push({ ...at(e - sg * 3.8, c.a), d: 3.4, head: 6.6 });
+  }
+  if (attach === 'track') {
+    for (const sd of new Set(clips.map((c) => c.side))) {
+      const mine = clips.filter((c) => c.side === sd).sort((a, b) => a.a - b.a);
+      const stopC = far === 'lo' ? mine[0] : mine[mine.length - 1];
+      stopC.stop = far;
+      const e = edge(sd), sg = inward(sd), vert = sd === 'left' || sd === 'right';
+      const n0 = e - sg * 2, n1 = e + sg * 4.6;
+      const [a0, a1] = far === 'lo'
+        ? [(vert ? plateRect[1] : plateRect[0]) - 1, stopC.a - stopC.w / 2 + 2.8]
+        : [stopC.a + stopC.w / 2 - 2.8, (vert ? plateRect[3] : plateRect[2]) + 1];
+      const lo = Math.min(n0, n1), hi = Math.max(n0, n1);
+      notches.push(vert ? [lo, a0, hi, a1] : [a0, lo, a1, hi]);
+    }
+    if (slide !== 'down') {
+      // a lock screw through the hook nearest the open end, into the plate
+      const mine = clips.filter((c) => c.side === 'down').sort((a, b) => a.a - b.a);
+      const lockC = far === 'lo' ? mine[mine.length - 1] : mine[0];
+      if (lockC) {
+        lockC.lock = true;
+        holes.push({ x: lockC.a, y: oy0 + 2, d: 2.5, head: 0 });
+      }
+    }
+  }
+  return { clips, over: { left: false, right: false, down: false, up: false }, slotted: false, thick, plateRect, attach, holes, notches };
+}
+
+/**
+ * Holes and notches cut through a stacked part's plate.
+ * @param {any} wasm @param {{ positions: Float32Array, indices: Uint32Array }} part
+ * @param {{ x: number, y: number, d: number, head: number }[]} holes @param {number[][]} notches @param {number} t plate thickness
+ */
+function cutPlate(wasm, part, holes, notches, t) {
+  if (!holes.length && !notches.length) return part;
+  const { Manifold } = wasm;
+  const trash = [];
+  const keep = (/** @type {any} */ m) => (trash.push(m), m);
+  try {
+    const m = toManifold(wasm, part, keep);
+    const cuts = [];
+    for (const h of holes) {
+      cuts.push(keep(Manifold.cylinder(t + 2, h.d / 2, h.d / 2, 32).translate([h.x, h.y, -1])));
+      if (h.head > h.d) {
+        const depth = (h.head - h.d) / 2;
+        cuts.push(keep(Manifold.cylinder(depth + 0.01, h.d / 2, h.head / 2, 32).translate([h.x, h.y, t - depth])));
+      }
+    }
+    for (const [x0, y0, x1, y1] of notches) cuts.push(keep(Manifold.cube([x1 - x0, y1 - y0, t + 2]).translate([x0, y0, -1])));
+    return fromManifold(keep(m.subtract(keep(Manifold.union(cuts)))));
+  } finally {
+    for (const x of trash) try { x.delete(); } catch { /* freed */ }
+  }
+}
+
+/**
+ * Any number of devices: some flat on the wall on one shared plate, others stacked in front of them on parts that
+ * clip, slide or screw on. Anything stacked can carry more stacked in front of it, as deep as you like; a VESA plate
+ * carries nothing. Only the four (or more) wall screws hold anything to the wall.
  * @param {any} wasm
- * @param {MountItem[]} items item 0 is the main wall device
+ * @param {MountItem[]} items0 item 0 is the main wall device
  * @param {Partial<BracketOptions>} [options]
  * @returns {Assembly}
  */
-export function buildLayout(wasm, items, options = {}) {
+export function buildLayout(wasm, items0, options = {}) {
   const o = { ...DEFAULTS, ...options };
   const { Manifold } = wasm;
   const trash = [];
@@ -329,16 +439,28 @@ export function buildLayout(wasm, items, options = {}) {
   /** @type {string[]} */
   const notes = [];
   try {
-    const wallIds = items.map((it, i) => (it.level === 1 && it.kind === 'device' ? i : -1)).filter((i) => i >= 0);
-    // level-2 items need a level-1 device to stand on
+    // each stacked item's depth follows the chain of what it stacks on
+    const items = items0.map((it) => ({ ...it }));
     items.forEach((it, i) => {
-      if (it.level === 2 && (it.on == null || items[it.on]?.level !== 1)) notes.push(`${shortName(it)} isn’t stacked on a wall device, so it’s left out.`);
-      if (it.level === 1 && it.kind === 'vesa' && i !== 0) notes.push('A VESA plate goes in front of a device, so it’s left out of the wall row.');
+      if (i === 0) { it.level = 1; return; }
+      if (it.level === 1 || it.on == null) {
+        it.level = 1;
+        if (it.kind === 'vesa') { it.skip = true; notes.push('A VESA plate goes in front of a device, so it’s left out of the wall row.'); }
+        return;
+      }
+      const b = items[it.on];
+      if (!b || it.on >= i || b.skip || b.kind !== 'device') {
+        it.skip = true;
+        notes.push(b?.kind === 'vesa' ? `Nothing stacks on a VESA plate, so ${shortName(it)} is left out.` : `${shortName(it)} isn’t stacked on a device, so it’s left out.`);
+        return;
+      }
+      it.level = b.level + 1;
     });
+    const wallIds = items.map((it, i) => (it.level === 1 && it.kind === 'device' && !it.skip ? i : -1)).filter((i) => i >= 0);
 
     /** @type {Map<number, number[]>} */
     const rects = new Map();
-    layOut(items, o, () => null, 1, null, rects, notes);
+    layOut(items, o, () => null, null, rects, notes);
     const hold1 = holdsFor(wallIds, rects, items, o);
     if ([...hold1.values()].some((h) => h !== o.hold)) notes.push('A device with another one right above its top end snaps in, since it can’t slide in from the top there.');
     const single = wallIds.length === 1;
@@ -349,6 +471,98 @@ export function buildLayout(wasm, items, options = {}) {
     const topParts = [];
     /** @type {any[]} */
     const allClips = [];
+
+    /**
+     * One device's cradle, and everything stacked in front of it (built and added to topParts on the way).
+     * @param {number} i the device @param {Placed} P placed in its part's own frame @param {any} bo its bracket options
+     * @param {number} lift how far its part sits from the wall @param {string} prefix for its notes
+     * @returns {any} its cradle, with clips, hooks or screw tabs if something stacks on it
+     */
+    const cradleFor = (i, P, bo, lift, prefix) => {
+      const it = items[i];
+      const stackIds = items.map((s, k) => (!s.skip && s.level > 1 && s.on === i ? k : -1)).filter((k) => k >= 0);
+      const vesaIds = stackIds.filter((k) => items[k].kind === 'vesa');
+      const devIds = stackIds.filter((k) => items[k].kind === 'device');
+      const v0 = vesaIds.length ? items[vesaIds[0]] : null;
+      const mode = { attach: v0?.attach ?? 'snap', slide: v0?.slide ?? 'down' };
+      let first = buildBracket(wasm, P, bo);
+      if (!stackIds.length) {
+        notes.push(...first.notes.map((n) => prefix + n));
+        return first;
+      }
+      const outer = first.info.outer;
+      layOut(items, o, () => outer, i, rects, notes);
+      const T = stackIds.map((k) => /** @type {number[]} */ (rects.get(k))).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+      const vesa = vesaIds.length > 0;
+      const plateT = vesa ? VESA_PLATE : o.plate;
+      let stackNotes = [];
+      let cc = chooseClips(P, outer, T, first.max[2] + 0.2, plateT, vesa, 'snap', o, stackNotes, mode);
+      if (cc.attach === 'track' && mode.slide !== 'down' && bo.hold === 'wrap') {
+        // the track runs across the top end, so the device under it can't slide in there: it snaps in instead
+        bo = { ...bo, hold: 'snap' };
+        first = buildBracket(wasm, P, bo);
+        stackNotes = [];
+        cc = chooseClips(P, outer, T, first.max[2] + 0.2, plateT, vesa, 'snap', o, stackNotes, mode);
+        notes.push(`${shortName(it)} snaps in rather than sliding in, since the sideways track runs across its top end.`);
+      } else if (bo.hold === 'wrap') {
+        const sideways = mode.attach === 'track' && mode.slide !== 'down';
+        const why = sideways ? stackNotes.filter((n) => /instead/.test(n)) : [];
+        stackNotes = [...why];
+        cc = chooseClips(P, outer, T, first.max[2] + 0.2, plateT, vesa, bo.hold, o, stackNotes, sideways ? { attach: 'snap', slide: 'down' } : mode);
+      }
+      notes.push(...first.notes.map((n) => prefix + n));
+      const restZ = first.max[2] + 0.2;
+      notes.push(...stackNotes.map((n) => prefix + n));
+      const withClips = buildBracket(wasm, P, { ...bo, clips: cc.clips });
+      allClips.push(...cc.clips);
+      const windows = P.zones
+        .filter((z) => z.side === 'out')
+        .map((z) => [z.min[0] - o.margin, z.min[1] - o.margin, z.max[0] + o.margin, z.max[1] + o.margin]);
+
+      const ms = [];
+      const hold2 = holdsFor(devIds, rects, items, o);
+      for (const k of devIds) {
+        const s = items[k];
+        const sr = /** @type {number[]} */ (rects.get(k));
+        const at = { wallFace: /** @type {Face} */ (s.wallFace), downFace: /** @type {Face} */ (s.downFace), x: rcx(sr), y: rcy(sr) };
+        const Pk = place(/** @type {Device} */ (s.device), { ...at, z0: cc.thick });
+        const res = cradleFor(k, Pk, { ...o, hold: /** @type {any} */ (hold2.get(k)), plate: cc.thick, screws: 'none', plateRect: cc.plateRect, windows }, lift + restZ, `${shortName(s)}: `);
+        ms.push(toManifold(wasm, res, keep));
+        placed.set(k, place(/** @type {Device} */ (s.device), { ...at, z0: lift + restZ + cc.thick }));
+      }
+      if (vesa) {
+        if (!devIds.length) ms.push(toManifold(wasm, vesaPlate(wasm, cc.plateRect, [], [0, 0], [], windows), keep));
+        const cuts = vesaIds.map((k) => {
+          const vr = /** @type {number[]} */ (rects.get(k));
+          return vesaCuts(wasm, items[k].patterns ?? [75, 100], [rcx(vr), rcy(vr)], cc.thick, keep);
+        }).flat();
+        let m = keep(Manifold.union(ms));
+        if (cuts.length) m = keep(m.subtract(keep(Manifold.union(cuts))));
+        ms.length = 0;
+        ms.push(m);
+        notes.push('The VESA plate takes M4 screws; drop an M4 nut into each pocket on its back before it goes on.');
+      }
+      let part = fromManifold(keep(Manifold.union(ms)));
+      const names = stackIds.map((k) => (items[k].kind === 'vesa' ? `VESA ${(items[k].patterns ?? [75, 100]).join(' and ')} plate` : shortName(items[k])));
+      const name = devIds.length ? `${names.join(' and ')} stacked cradle` : names.join(' and ');
+      const on = shortName(it);
+      if (cc.attach === 'snap') {
+        if (cc.clips.length) part = slotForClips(wasm, part, cc.clips, cc.over, outer, cc.thick, RECESS, o.snap);
+        if (cc.slotted) notes.push(`The stacked part reaches past ${on}’s bracket, so it rests on it and the clips there come up through slots in its plate, hooking into shallow pockets below where its device lies.`);
+        if (cc.clips.length) notes.push(`Print the stacked part on its own. It presses onto ${on}’s bracket and ${cc.clips.length} clips snap over it, so it needs no screws.${bo.hold === 'wrap' ? ` The top end stays clear, so ${on} still slides in and out with it on.` : ''}`);
+      } else {
+        part = cutPlate(wasm, part, cc.holes, cc.notches, cc.thick);
+        if (cc.attach === 'track') {
+          const from = { down: 'from the top and slides down', left: 'from the right and slides left', right: 'from the left and slides right' }[mode.slide];
+          notes.push(`${name} goes on ${from} along ${cc.clips.length} hooks on ${on}’s bracket until it stops at the far hooks.${mode.slide === 'down' ? ' Its own weight keeps it seated.' : ' A short M3 screw down through the hole in the hook at the open end locks it.'}${bo.hold === 'wrap' && mode.slide === 'down' ? ` The top end stays clear, so ${on} still slides in and out under it.` : ''}`);
+        } else {
+          notes.push(`${name} screws onto ${cc.clips.length} tabs on ${on}’s bracket with M3 flat-head screws about ${Math.round(cc.thick + 8)} mm long, through the countersunk holes near its edges.`);
+        }
+      }
+      topParts.push({ name, positions: part.positions, indices: part.indices, lift: lift + restZ });
+      return withClips;
+    };
+
     /** @type {any[]} */
     const cradles = [];
     /** @type {any} */
@@ -358,67 +572,10 @@ export function buildLayout(wasm, items, options = {}) {
       const r = /** @type {number[]} */ (rects.get(i));
       const P = place(/** @type {Device} */ (it.device), { wallFace: /** @type {Face} */ (it.wallFace), downFace: /** @type {Face} */ (it.downFace), z0: o.plate, x: rcx(r), y: rcy(r) });
       placed.set(i, P);
-      const hold = /** @type {'wrap'|'snap'} */ (hold1.get(i));
-      const bo = { ...o, hold, screws: single ? o.screws : 'none' };
-      const first = buildBracket(wasm, P, bo);
-      const who = single ? '' : `${shortName(it)}: `;
-      if (i === wallIds[0]) notes.push(...first.notes);
-      else notes.push(...first.notes.map((n) => who + n));
-      // what stacks on this one
-      const stackIds = items.map((s, k) => (s.level === 2 && s.on === i ? k : -1)).filter((k) => k >= 0);
-      if (!stackIds.length) {
-        cradles.push(first);
-        if (i === wallIds[0]) base0 = first;
-        continue;
-      }
-      const outer = first.info.outer;
-      layOut(items, o, () => outer, 2, i, rects, notes);
-      const vesaIds = stackIds.filter((k) => items[k].kind === 'vesa');
-      const useIds = vesaIds.length ? [vesaIds[0]] : stackIds;
-      if (vesaIds.length && stackIds.length > 1) notes.push(`A VESA plate takes the whole front of ${shortName(it)}, so the other devices stacked there are left out.`);
-      const T = useIds.map((k) => /** @type {number[]} */ (rects.get(k))).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
-      const restZ = first.max[2] + 0.2;
-      const vesa = vesaIds.length > 0;
-      const stackNotes = [];
-      const cc = chooseClips(P, outer, T, restZ, vesa ? VESA_PLATE : o.plate, vesa, hold, o, stackNotes);
-      notes.push(...stackNotes.map((n) => (single ? n : who + n)));
-      const withClips = buildBracket(wasm, P, { ...bo, clips: cc.clips });
-      cradles.push(withClips);
-      if (i === wallIds[0]) base0 = withClips;
-      allClips.push(...cc.clips);
-      const windows = P.zones
-        .filter((z) => z.side === 'out')
-        .map((z) => [z.min[0] - o.margin, z.min[1] - o.margin, z.max[0] + o.margin, z.max[1] + o.margin]);
-      /** @type {{ positions: Float32Array, indices: Uint32Array }} */
-      let part;
-      let name;
-      if (vesa) {
-        const v = items[vesaIds[0]];
-        const vr = /** @type {number[]} */ (rects.get(vesaIds[0]));
-        part = vesaPlate(wasm, cc.plateRect, v.patterns ?? [75, 100], [rcx(vr), rcy(vr)], [], windows);
-        name = `VESA ${(v.patterns ?? [75, 100]).join(' and ')} plate`;
-        notes.push('The VESA plate takes M4 screws; drop an M4 nut into each pocket on the back before it goes on.');
-      } else {
-        const hold2 = holdsFor(useIds, rects, items, o);
-        const ms = [];
-        for (const k of useIds) {
-          const s = items[k];
-          const sr = /** @type {number[]} */ (rects.get(k));
-          const at = { wallFace: /** @type {Face} */ (s.wallFace), downFace: /** @type {Face} */ (s.downFace), x: rcx(sr), y: rcy(sr) };
-          const res = buildBracket(wasm, place(/** @type {Device} */ (s.device), { ...at, z0: cc.thick }), { ...o, hold: /** @type {any} */ (hold2.get(k)), plate: cc.thick, screws: 'none', plateRect: cc.plateRect, windows });
-          ms.push(toManifold(wasm, res, keep));
-          placed.set(k, place(/** @type {Device} */ (s.device), { ...at, z0: restZ + cc.thick }));
-          notes.push(...res.notes.map((n) => `${shortName(s)}: ${n}`));
-        }
-        part = fromManifold(keep(Manifold.union(ms)));
-        name = useIds.length === 1 ? `${shortName(items[useIds[0]])} stacked cradle` : `${useIds.map((k) => shortName(items[k])).join(' and ')} stacked cradle`;
-      }
-      if (cc.clips.length) part = slotForClips(wasm, part, cc.clips, cc.over, outer, cc.thick, RECESS, o.snap);
-      if (cc.slotted) {
-        notes.push(`The stacked part reaches past ${shortName(it)}’s bracket, so it rests on it and the clips there come up through slots in its plate, hooking into shallow pockets below where its device lies.`);
-      }
-      if (cc.clips.length) notes.push(`Print the stacked part on its own. It presses onto ${shortName(it)}’s bracket and ${cc.clips.length} clips snap over it, so it needs no screws.${hold === 'wrap' ? ' The top end stays clear, so the device under it still slides in and out with it on.' : ''}`);
-      topParts.push({ name, positions: part.positions, indices: part.indices, lift: restZ });
+      const bo = { ...o, hold: /** @type {'wrap'|'snap'} */ (hold1.get(i)), screws: single ? o.screws : 'none' };
+      const res = cradleFor(i, P, bo, 0, single || i === wallIds[0] ? '' : `${shortName(it)}: `);
+      cradles.push(res);
+      if (i === wallIds[0]) base0 = res;
     }
 
     // the wall part: one cradle on its own, or every cradle on one shared back plate
@@ -542,6 +699,27 @@ function boundsZ(p) {
 }
 
 /**
+ * The cuts for one VESA pattern set: M4 clearance holes, hex pockets on the back for M4 nuts, and a lightening
+ * window inside the smallest square.
+ * @param {any} wasm @param {number[]} patterns @param {number[]} center @param {number} t plate thickness @param {(m: any) => any} keep
+ */
+function vesaCuts(wasm, patterns, center, t, keep) {
+  const { Manifold } = wasm;
+  const cuts = [];
+  for (const p of patterns) {
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const x = center[0] + (sx * p) / 2, y = center[1] + (sy * p) / 2;
+      cuts.push(keep(Manifold.cylinder(t + 2, 2.25, 2.25, 32).translate([x, y, -1])));
+      // M4 nut: 7 mm across flats, plus a little room
+      cuts.push(keep(Manifold.cylinder(3.6, 7.4 / Math.sqrt(3), 7.4 / Math.sqrt(3), 6).translate([x, y, -0.01])));
+    }
+  }
+  const inner = Math.min(...patterns) - 18;
+  if (inner > 20) cuts.push(keep(Manifold.cube([inner, inner, t + 2]).translate([center[0] - inner / 2, center[1] - inner / 2, -1])));
+  return cuts;
+}
+
+/**
  * A flat VESA plate: M4 clearance holes on each pattern, hex pockets for M4 nuts on the
  * back (the side that prints on the bed), and countersunk holes for the post screws.
  * @param {any} wasm @param {number[]} rect @param {number[]} patterns @param {number[]} center
@@ -557,18 +735,7 @@ export function vesaPlate(wasm, rect, patterns, center, holes, windows) {
     const r = 5;
     const cs = keep(keep(CrossSection.square([rect[2] - rect[0] - 2 * r, rect[3] - rect[1] - 2 * r])).offset(r, 'Round', 2, 48));
     let plate = keep(keep(cs.extrude(t)).translate([rect[0] + r, rect[1] + r, 0]));
-    const cuts = [];
-    for (const p of patterns) {
-      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-        const x = center[0] + (sx * p) / 2, y = center[1] + (sy * p) / 2;
-        cuts.push(keep(Manifold.cylinder(t + 2, 2.25, 2.25, 32).translate([x, y, -1])));
-        // M4 nut: 7 mm across flats, plus a little room
-        cuts.push(keep(Manifold.cylinder(3.6, 7.4 / Math.sqrt(3), 7.4 / Math.sqrt(3), 6).translate([x, y, -0.01])));
-      }
-    }
-    // lighten the middle, inside the smallest pattern, leaving a ring around the holes
-    const inner = Math.min(...patterns) - 18;
-    if (inner > 20) cuts.push(keep(Manifold.cube([inner, inner, t + 2]).translate([center[0] - inner / 2, center[1] - inner / 2, -1])));
+    const cuts = patterns.length ? vesaCuts(wasm, patterns, center, t, keep) : [];
     for (const h of holes) {
       cuts.push(keep(Manifold.cylinder(t + 2, h.d / 2, h.d / 2, 32).translate([h.x, h.y, -1])));
       if (h.head > h.d) {
