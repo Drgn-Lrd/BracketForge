@@ -572,7 +572,7 @@ export function buildLayout(wasm, items0, options = {}) {
       const r = /** @type {number[]} */ (rects.get(i));
       const P = place(/** @type {Device} */ (it.device), { wallFace: /** @type {Face} */ (it.wallFace), downFace: /** @type {Face} */ (it.downFace), z0: o.plate, x: rcx(r), y: rcy(r) });
       placed.set(i, P);
-      const bo = { ...o, hold: /** @type {'wrap'|'snap'} */ (hold1.get(i)), screws: single ? o.screws : 'none' };
+      const bo = { ...o, hold: /** @type {'wrap'|'snap'} */ (hold1.get(i)) };
       const res = cradleFor(i, P, bo, 0, single || i === wallIds[0] ? '' : `${shortName(it)}: `);
       cradles.push(res);
       if (i === wallIds[0]) base0 = res;
@@ -787,90 +787,59 @@ function wallVesa(wasm, patterns, o) {
  * @param {number[][]} outers each cradle's outer edges @param {BracketOptions} o @param {(m: any) => any} keep
  */
 function sharedPlate(wasm, cradles, outers, o, keep) {
-  const { Manifold, CrossSection } = wasm;
+  const { Manifold } = wasm;
   const notes = [];
-  const U = outers.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
-  let px0 = U[0], py0 = U[1], px1 = U[2], py1 = U[3];
-  if (o.screws === 'plate') {
-    if (o.earAxis === 'x') { px0 -= o.extend; px1 += o.extend; } else { py1 += o.extend; if (o.earAxis !== 'top') py0 -= o.extend; }
-  }
-  const rr = 5;
-  const slab = (/** @type {number[]} */ r) => {
-    const cs = keep(keep(CrossSection.square([r[2] - r[0] - 2 * rr, r[3] - r[1] - 2 * rr])).offset(rr, 'Round', 2, 48));
-    return keep(keep(cs.extrude(o.plate)).translate([r[0] + rr, r[1] + rr, 0]));
-  };
+  const inside = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number[]} */ r) => x > r[0] - 1 && x < r[2] + 1 && y > r[1] - 1 && y < r[3] + 1;
+  // each device keeps the bracket it would have on its own: its screw holes, open frame and vent windows. Only an
+  // ear or plate edge that would reach over a neighbour's bracket is trimmed back, along with any hole in it.
   /** @type {any[]} */
   const solids = [];
-  if (o.screws === 'plate') solids.push(slab([px0, py0, px1, py1]));
-  else {
-    // each cradle's own back, and a bridge across each gap between two that face each other; empty corners stay open
-    for (const r of outers) solids.push(slab(r));
-    for (let i = 0; i < outers.length; i++) for (let j = i + 1; j < outers.length; j++) {
-      const a = outers[i], b = outers[j];
-      const ox = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), oy = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
-      if (ox > 10 && oy <= 0) {
-        const [lo, hi] = a[1] < b[1] ? [a, b] : [b, a];
-        solids.push(slab([Math.max(a[0], b[0]), lo[3] - 2 * rr, Math.min(a[2], b[2]), hi[1] + 2 * rr]));
-      } else if (oy > 10 && ox <= 0) {
-        const [lf, rt] = a[0] < b[0] ? [a, b] : [b, a];
-        solids.push(slab([lf[2] - 2 * rr, Math.max(a[1], b[1]), rt[0] + 2 * rr, Math.min(a[3], b[3])]));
-      }
-    }
-  }
   /** @type {number[][]} */
   const holes = [];
-  const earLen = Math.max(12, o.headD / 2 + 8), earW = Math.max(16, o.headD + 7);
-  if (o.screws === 'outside') {
-    const ear = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number[]} */ box) => {
-      solids.push(keep(keep(Manifold.cylinder(o.plate, earW / 2, earW / 2, 48)).translate([x, y, 0])));
-      solids.push(keep(keep(Manifold.cube([box[2] - box[0], box[3] - box[1], o.plate])).translate([box[0], box[1], 0])));
-      holes.push([x, y]);
-    };
-    const reach = earLen - earW / 2;
-    // each ear goes on the cradle nearest that corner of the whole layout, so none floats over an empty corner
-    const near = (/** @type {number} */ cx, /** @type {number} */ cy) => outers.reduce((best, r) => {
-      const d = Math.hypot((cx === 0 ? r[0] - U[0] : r[2] - U[2]), (cy === 0 ? r[1] - U[1] : r[3] - U[3]));
-      return d < best.d ? { d, r } : best;
-    }, { d: Infinity, r: outers[0] }).r;
-    for (const cx of [0, 1]) for (const cy of [0, 1]) {
-      const R = near(cx, cy);
-      if (o.earAxis === 'x') {
-        const y = cy === 0 ? R[1] + earW / 2 + 2 : R[3] - earW / 2 - 2;
-        if (cx === 0) ear(R[0] - reach, y, [R[0] - reach, y - earW / 2, R[0] + 1, y + earW / 2]);
-        else ear(R[2] + reach, y, [R[2] - 1, y - earW / 2, R[2] + reach, y + earW / 2]);
-      } else {
-        if (cy === 0 && o.earAxis === 'top') continue;
-        const x = cx === 0 ? R[0] + earW / 2 + 2 : R[2] - earW / 2 - 2;
-        if (cy === 1) ear(x, R[3] + reach, [x - earW / 2, R[3] - 1, x + earW / 2, R[3] + reach]);
-        else ear(x, R[1] - reach, [x - earW / 2, R[1] - reach, x + earW / 2, R[1] + 1]);
-      }
+  let trimmed = 0;
+  cradles.forEach((c, i) => {
+    let m = toManifold(wasm, c, keep);
+    const others = outers.filter((_, j) => j !== i);
+    const cut = others.map((r) => keep(Manifold.cube([r[2] - r[0] + 1, r[3] - r[1] + 1, 400]).translate([r[0] - 0.5, r[1] - 0.5, -100])));
+    if (cut.length) {
+      const before = m.volume();
+      m = keep(m.subtract(keep(Manifold.union(cut))));
+      if (before - m.volume() > 1) trimmed++;
     }
-  } else if (o.screws === 'plate') {
-    if (o.earAxis === 'x') {
-      for (const x of [(px0 + U[0]) / 2, (px1 + U[2]) / 2]) for (const f of [0.25, 0.75]) holes.push([x, U[1] + (U[3] - U[1]) * f, 0]);
-    } else {
-      for (const y of o.earAxis === 'top' ? [(py1 + U[3]) / 2] : [(py0 + U[1]) / 2, (py1 + U[3]) / 2]) for (const f of [0.22, 0.78]) holes.push([U[0] + (U[2] - U[0]) * f, y, 6]);
+    solids.push(m);
+    for (const h of c.holes) {
+      if (others.some((r) => inside(h[0], h[1], r))) continue;
+      // two plate edges can meet in a gap with holes nearly on top of each other: keep one
+      if (holes.some((q) => Math.hypot(q[0] - h[0], q[1] - h[1]) < Math.max(o.headD, o.screwD) + 4)) continue;
+      holes.push(h);
     }
-  } else {
-    // hidden or ears inside: two screws under each device, at opposite corners
-    const e = o.fit + o.wall;
-    for (const R of outers) {
-      const ins = Math.max(o.headD / 2 + 4, 12) + e;
-      holes.push([R[0] + ins, R[1] + ins], [R[2] - ins, R[3] - ins]);
+  });
+  // short bars join brackets that face each other across a gap; the rest of the gap stays open for air and cords
+  const W = 12;
+  let bars = 0;
+  for (let i = 0; i < outers.length; i++) for (let j = i + 1; j < outers.length; j++) {
+    const a = outers[i], b = outers[j];
+    const ox = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), oy = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+    /** @type {number[][]} */
+    const add = [];
+    if (ox > 8 && oy <= 0) {
+      const [lo, hi] = a[1] < b[1] ? [a, b] : [b, a];
+      const x0 = Math.max(a[0], b[0]), x1 = Math.min(a[2], b[2]);
+      const at = ox < 2 * W + 10 ? [(x0 + x1) / 2] : [x0 + W / 2 + 2, x1 - W / 2 - 2];
+      for (const x of at) add.push([x - W / 2, lo[3] - 3, x + W / 2, hi[1] + 3]);
+    } else if (oy > 8 && ox <= 0) {
+      const [lf, rt] = a[0] < b[0] ? [a, b] : [b, a];
+      const y0 = Math.max(a[1], b[1]), y1 = Math.min(a[3], b[3]);
+      const at = oy < 2 * W + 10 ? [(y0 + y1) / 2] : [y0 + W / 2 + 2, y1 - W / 2 - 2];
+      for (const y of at) add.push([lf[2] - 3, y - W / 2, rt[0] + 3, y + W / 2]);
     }
-    notes.push('With several devices on one plate, the back plate stays solid and carries two screws under each device.');
-  }
-  let part = keep(Manifold.union([...solids, ...cradles.map((c) => toManifold(wasm, c, keep))]));
-  const cuts = [];
-  for (const [x, y, slot = 0] of holes) {
-    const at = slot > 0 ? [[x - slot / 2, y], [x + slot / 2, y]] : [[x, y]];
-    const shape = (/** @type {(cx: number, cy: number) => any} */ make) => (at.length === 1 ? make(at[0][0], at[0][1]) : keep(Manifold.hull(at.map(([cx, cy]) => make(cx, cy)))));
-    cuts.push(shape((cx, cy) => keep(keep(Manifold.cylinder(o.plate + 2, o.screwD / 2, o.screwD / 2, 48)).translate([cx, cy, -1]))));
-    if (o.headD > 0) {
-      const depth = (o.headD - o.screwD) / 2;
-      cuts.push(shape((cx, cy) => keep(keep(Manifold.cylinder(depth + 0.01, o.screwD / 2, o.headD / 2, 48)).translate([cx, cy, o.plate - depth]))));
+    for (const r of add) {
+      if (r[2] - r[0] < 0.5 || r[3] - r[1] < 0.5) continue;
+      solids.push(keep(Manifold.cube([r[2] - r[0], r[3] - r[1], o.plate]).translate([r[0], r[1], 0])));
+      bars++;
     }
   }
-  if (cuts.length) part = keep(part.subtract(keep(Manifold.union(cuts))));
+  const part = keep(Manifold.union(solids));
+  notes.push(`Each device keeps its own bracket, screw holes and openings${bars ? `; ${bars} short bars join them, and the gaps between stay open for air and cords` : ''}.${trimmed ? ' Where an ear or plate edge would have reached over a neighbour’s bracket, it’s trimmed back.' : ''}`);
   return { ...fromManifold(part), holes, notes };
 }

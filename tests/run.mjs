@@ -290,6 +290,21 @@ test('nothing stacks on a VESA plate', () => {
   const asm = buildLayout(wasm, [dev(A, { level: 1 }), { kind: 'vesa', patterns: [100], level: 2, on: 0, next: null }, dev(B, { level: 2, on: 1, next: null })], {});
   assert(asm.notes.some((n) => /Nothing stacks on a VESA plate/.test(n)) && asm.placed.length === 1, 'left out');
 });
+for (const screws of ['hidden', 'inside', 'outside']) {
+  test(`two on the wall keep each one's own bracket, holes and openings (${screws})`, () => {
+    const A = byId('ugreen-cm953'), B = byId('glinet-slate7');
+    const alone = [A, B].map((d) => buildBracket(wasm, place(d, { wallFace: d.wallFace, downFace: d.downFace, z0: 4 }), { screws, hold: 'wrap' }));
+    const asm = buildLayout(wasm, [dev(A, { level: 1 }), dev(B, { level: 1, next: 0, side: 'right', align: 'start', gap: 20 })], { screws, hold: 'wrap' });
+    assert(asm.base.holes.length === alone[0].holes.length + alone[1].holes.length, `holes ${asm.base.holes.length} vs ${alone.map((r) => r.holes.length)}`);
+    const me = new wasm.Mesh({ numProp: 3, vertProperties: asm.parts[0].positions, triVerts: asm.parts[0].indices }); me.merge();
+    const m = new wasm.Manifold(me);
+    assert(m.decompose().length === 1, 'one piece');
+    // nothing more than the two brackets and the bars: no solid plate over the openings
+    const extra = m.volume() - alone[0].volume - alone[1].volume;
+    assert(extra < 2 * 12 * 30 * 4, 'only short bars added, got ' + Math.round(extra) + ' mm3');
+    m.delete();
+  });
+}
 test('VESA wall plate on its own', () => {
   const asm = buildAssembly(wasm, { device: null, wallFace: 'bottom', downFace: 'front', patterns: [75, 100] }, null, {});
   assert(asm.parts.length === 1 && asm.parts[0].indices.length > 0, 'no plate');
