@@ -1,13 +1,13 @@
 /**
  * BracketForge tests that run without a browser:  node tests/run.mjs
  */
-import Module from '../vendor/mesh-kit/lib/manifold.js';
+import Module from '../../mesh-kit/v0.7.1/lib/manifold.js';
 import { PRESETS, customDevice } from '../js/devices.js';
 import { place } from '../js/layout.js';
 import { buildBracket } from '../js/bracket.js';
 import { layoutOnBed, write3mf } from '../js/export3mf.js';
 import { buildAssembly, buildLayout } from '../js/stack.js';
-import { unzipSync, strFromU8 } from '../vendor/mesh-kit/lib/fflate.js';
+import { unzipSync, strFromU8 } from '../../mesh-kit/v0.7.1/lib/fflate.js';
 
 const wasm = await Module();
 wasm.setup();

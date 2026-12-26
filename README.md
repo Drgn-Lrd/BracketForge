@@ -79,3 +79,13 @@ space empty, and keeps every port, antenna and vent clear.
 Geometry by [Manifold](https://github.com/elalish/manifold) (Apache-2.0), preview by [three.js](https://threejs.org)
 (MIT), ZIP by [fflate](https://github.com/101arrowz/fflate) (MIT), all through mesh-kit, the shared library behind
 PrintOptimizer and MeshPainter. BracketForge is GPL-3.0.
+
+## Shared code and working locally
+
+BracketForge doesn't keep its own copy of [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit). It loads the frozen
+v0.7.1 release from the same site, at `drgn-lrd.github.io/mesh-kit/v0.7.1/`, by relative path
+(`../../mesh-kit/v0.7.1/...` from `js/`), and the shared menu and colors from `mesh-kit/site/`. To move to a newer
+release, change `v0.7.1` in those paths and run the tests.
+
+To run the tests or try it locally, clone mesh-kit next to this repo (`some-folder/mesh-kit` and
+`some-folder/BracketForge`), then run `node tests/run.mjs` here, or serve `some-folder/` and open `/BracketForge/`.

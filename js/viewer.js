@@ -3,7 +3,7 @@
  * vents and antennas, and arrows that show which way cables and antennas go.
  * Wall coordinates: X right, Y up, Z out of the wall.
  */
-import * as THREE from '../vendor/mesh-kit/lib/three.js';
+import * as THREE from '../../mesh-kit/v0.7.1/lib/three.js';
 import { faceFrame, NORMAL, hingeAtStart } from './layout.js';
 import { ITEMS, layoutFace } from './panels.js';
 

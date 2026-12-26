@@ -2,8 +2,8 @@
  * BracketForge page: device and pose on the left, bracket options on the right,
  * live preview in the middle. Every change rebuilds the bracket (it takes a few ms).
  */
-import { loadManifold } from '../vendor/mesh-kit/src/csg.js';
-import { saveBlob } from '../vendor/mesh-kit/src/save-file.js';
+import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
+import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
 import { PRESETS, customDevice, cloneDevice, FACES, KINDS, KIND_LABEL } from './devices.js';
 import { place, downChoices, SIDE_LABEL } from './layout.js';
 import { SCREWS } from './bracket.js';

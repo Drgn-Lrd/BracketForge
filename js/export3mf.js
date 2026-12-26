@@ -3,7 +3,7 @@
  * printer's bed and sitting on it. No slicer settings are included, so the slicer
  * uses your own profile (Snapmaker Orca, OrcaSlicer, Bambu Studio and PrusaSlicer all open it).
  */
-import { zipSync, strToU8 } from '../vendor/mesh-kit/lib/fflate.js';
+import { zipSync, strToU8 } from '../../mesh-kit/v0.7.1/lib/fflate.js';
 
 /**
  * @typedef {object} Part

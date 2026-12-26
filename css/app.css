@@ -91,3 +91,6 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .item.join { background: transparent; border: 1px dashed var(--border); }
 
 .warn-text { color: var(--warn, #e0a040); margin: 0; }
+
+/* The shared Drgn_Lrd tools menu (from mesh-kit/site/nav.js) gets its own row above the brand. */
+.topbar > .site-nav { flex-basis: 100%; margin: -.35rem 0 -.25rem -.6rem; }
