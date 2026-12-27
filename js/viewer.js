@@ -251,15 +251,35 @@ export class Viewer {
   deviceModel(p) {
     const s = p.device.size;
     const grp = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(s.w, s.d, s.h),
-      new THREE.MeshStandardMaterial({ color: this.colors.device, roughness: 0.6, metalness: 0.25, transparent: true, opacity: 0.92 }),
-    );
-    body.position.set(s.w / 2, s.d / 2, s.h / 2);
-    grp.add(body);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), new THREE.LineBasicMaterial({ color: this.colors.deviceEdge }));
-    edges.position.copy(body.position);
-    grp.add(edges);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: this.colors.device, roughness: 0.6, metalness: 0.25, transparent: true, opacity: 0.92 });
+    const shape = p.device.shape;
+    if (shape === 'sphere' || shape === 'puck') {
+      // round: a ball with a flat base (squeezed front to back when it's shallower than it is wide), or a flat puck
+      const r = s.w / 2;
+      let geo;
+      if (shape === 'puck') geo = new THREE.CylinderGeometry(r, r, s.h, 64).rotateX(Math.PI / 2);
+      else {
+        const zc = Math.max(0, s.h - r);
+        const pts = [];
+        const a0 = Math.asin(Math.max(-1, Math.min(1, -zc / r)));
+        pts.push(new THREE.Vector2(0, -zc));
+        for (let i = 0; i <= 40; i++) {
+          const a = a0 + ((Math.PI / 2 - a0) * i) / 40;
+          pts.push(new THREE.Vector2(Math.max(0.001, r * Math.cos(a)), r * Math.sin(a)));
+        }
+        geo = new THREE.LatheGeometry(pts, 64).rotateX(Math.PI / 2).scale(1, s.d / s.w, 1).translate(0, 0, zc - s.h / 2);
+      }
+      const body = new THREE.Mesh(geo, bodyMat);
+      body.position.set(s.w / 2, s.d / 2, s.h / 2);
+      grp.add(body);
+    } else {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.d, s.h), bodyMat);
+      body.position.set(s.w / 2, s.d / 2, s.h / 2);
+      grp.add(body);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), new THREE.LineBasicMaterial({ color: this.colors.deviceEdge }));
+      edges.position.copy(body.position);
+      grp.add(edges);
+    }
     const dark = new THREE.MeshStandardMaterial({ color: this.colors.port, roughness: 0.8 });
     const screenMat = new THREE.MeshStandardMaterial({ color: this.colors.screen, emissive: this.colors.screen, emissiveIntensity: 0.25 });
     const ventMat = new THREE.MeshStandardMaterial({ color: this.colors.vent, roughness: 0.9 });

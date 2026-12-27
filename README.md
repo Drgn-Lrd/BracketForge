@@ -8,12 +8,17 @@ It runs entirely in your browser: nothing is uploaded.
 ## What works now (milestones 1 and 2)
 
 - **Presets:** UGREEN CM953, Netgear GS308 and GS305, TP-Link TL-SG108, GL.iNet Slate 7, Beelink EQi12 and SER8,
-  and Minisforum M1 Pro. Each one says where its size came from. Every number can be edited,
+  Minisforum M1 Pro, Philips Hue Bridge and Hue Bridge Pro, and Amazon Echo Dot (5th gen), Echo Dot Max, Echo (4th gen),
+  Echo Studio (2025), Echo Pop, Echo Spot (2024), Echo Show 5 and 8, and Echo Hub. Each one says where its size came from. Every number can be edited,
   or start from your own measurements.
 - **Ports, antennas and vents:** each is a stretch of a face the bracket keeps open. Walls and lips are cut away
   there, so a bracket can't block a cable, an antenna or the air flow. Vents on the face against the wall get a
   window in the plate.
 - **On the wall:** any face against the wall, any side pointing down.
+- **On a shelf:** round speakers, the Hue Bridge Pro and the Echo Show wedges sit on a shelf with a low rim (round
+  ones get a rim that follows the circle with a 45° point at the front; boxy ones get 45° stops at the front corners),
+  braces underneath, room behind for the plug (30 mm by default) and a slot in the shelf for the cord. Their screws
+  go above the shelf. A flat panel with a plug in its back (Echo Hub) stands off the plate on corner posts instead.
 - **Screws (4 in every style):** hidden under the device on an open frame with two solid bars joining the screw
   holes; round mouse-ear pads inside, under the device, on an open frame; small round ears outside at the corners; or a solid plate that reaches past the device, with slotted
   holes for leveling. Ears and the plate go top and bottom by default, or left and right, or top only (2 screws).
@@ -64,6 +69,17 @@ It runs entirely in your browser: nothing is uploaded.
 | Beelink EQi12 | 126 × 126 × 44.2 | spec listings |
 | Beelink SER8 | 134.87 × 134.87 × 44.7 | spec listing |
 | Minisforum M1 Pro | 128 × 126 × 52 | Minisforum |
+| Philips Hue Bridge | 90.6 × 90.9 × 26 | Philips product sheet |
+| Philips Hue Bridge Pro | 94 round × 27 | Philips product page |
+| Amazon Echo Dot (5th gen) | 100 × 100 × 89 | Amazon |
+| Amazon Echo Dot Max (2025) | 108.7 × 99.2 × 108.6 | Currys spec sheet |
+| Amazon Echo (4th gen) | 144 × 144 × 133 | not confirmed |
+| Amazon Echo Studio (2025) | 155 × 142.2 × 147.3 | Currys spec sheet |
+| Amazon Echo Pop | 99 × 83 × 91 | not confirmed |
+| Amazon Echo Spot (2024) | 113 × 103 × 110 | not confirmed |
+| Amazon Echo Show 5 (3rd gen) | 147 × 91 × 82 | Amazon |
+| Amazon Echo Show 8 (3rd gen) | 200 × 106 × 139 | not confirmed |
+| Amazon Echo Hub | 202 × 15 × 137 | not confirmed |
 
 Where ports sit along each face is estimated from photos, so check a preset against your device.
 

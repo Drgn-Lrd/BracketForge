@@ -466,6 +466,11 @@ export function buildLayout(wasm, items0, options = {}) {
         notes.push(b?.kind === 'vesa' ? `Nothing stacks on a VESA plate, so ${shortName(it)} is left out.` : `${shortName(it)} isn’t stacked on a device, so it’s left out.`);
         return;
       }
+      if (b.level === 1 && (b.hold ?? o.hold) === 'shelf') {
+        it.skip = true;
+        notes.push(`${shortName(b)} sits on a shelf and lifts out from the top, so nothing stacks on it; ${shortName(it)} is left out.`);
+        return;
+      }
       it.level = b.level + 1;
     });
     const wallIds = items.map((it, i) => (it.level === 1 && it.kind === 'device' && !it.skip ? i : -1)).filter((i) => i >= 0);
@@ -582,10 +587,15 @@ export function buildLayout(wasm, items0, options = {}) {
     for (const i of wallIds) {
       const it = items[i];
       const r = /** @type {number[]} */ (rects.get(i));
-      const P = place(/** @type {Device} */ (it.device), { wallFace: /** @type {Face} */ (it.wallFace), downFace: /** @type {Face} */ (it.downFace), z0: o.plate, x: rcx(r), y: rcy(r) });
+      const pose = { wallFace: /** @type {Face} */ (it.wallFace), downFace: /** @type {Face} */ (it.downFace), x: rcx(r), y: rcy(r) };
+      let P = place(/** @type {Device} */ (it.device), { ...pose, z0: o.plate });
+      // on a shelf, a device with plugs in its back stands off the wall far enough for them
+      if ((hold1.get(i) === 'shelf' || (it.device.plugRoom ?? 0) > 0) && P.zones.some((z) => z.side === 'wall' && (z.kind === 'ports' || z.kind === 'power'))) {
+        P = place(/** @type {Device} */ (it.device), { ...pose, z0: o.plate + (hold1.get(i) === 'shelf' ? o.plugRoom ?? 30 : /** @type {number} */ (it.device.plugRoom)) });
+      }
       placed.set(i, P);
       const mounted = o.mount && o.mount !== 'wall';
-      const bo = { ...o, hold: /** @type {'wrap'|'snap'} */ (hold1.get(i)), screws: mounted ? 'frame' : it.screws ?? o.screws, screwCount: it.screwCount ?? o.screwCount, screwRing: it.screwCount != null ? !!it.screwRing : o.screwRing, earAxis: it.earAxis ?? o.earAxis };
+      const bo = { ...o, hold: /** @type {'wrap'|'snap'|'shelf'} */ (hold1.get(i)), screws: mounted ? 'frame' : it.screws ?? o.screws, screwCount: it.screwCount ?? o.screwCount, screwRing: it.screwCount != null ? !!it.screwRing : o.screwRing, earAxis: it.earAxis ?? o.earAxis };
       const res = cradleFor(i, P, bo, 0, single || i === wallIds[0] ? '' : `${shortName(it)}: `);
       cradles.push(res);
       if (i === wallIds[0]) base0 = res;

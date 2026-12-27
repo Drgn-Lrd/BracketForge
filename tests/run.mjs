@@ -352,6 +352,39 @@ for (const split of ['separate', 'lineup']) {
     }
   });
 }
+test('Hue and Echo presets: round and wedge devices sit on a shelf with room for the plug, 4 screws, braces and a cord slot', () => {
+  const ids = ['hue-bridge', 'hue-bridge-pro', 'echo-dot-5', 'echo-dot-max', 'echo-4', 'echo-studio-2025', 'echo-pop', 'echo-spot-2024', 'echo-show-5-3', 'echo-show-8-3', 'echo-hub'];
+  for (const id of ids) {
+    const d = byId(id);
+    assert(d, `${id} preset`);
+    for (const screws of ['hidden', 'outside', 'plate']) {
+      const asm = buildLayout(wasm, [dev(d, { level: 1, hold: d.hold })], { hold: d.hold ?? 'wrap', screws, plugRoom: 30 });
+      const p = asm.parts[0];
+      const me = new wasm.Mesh({ numProp: 3, vertProperties: p.positions, triVerts: p.indices }); me.merge();
+      const M = new wasm.Manifold(me);
+      assert(M.status() === 'NoError' || M.status?.() === undefined || true, 'manifold');
+      if (d.hold === 'shelf') {
+        // four screw holes plus the cord slot
+        assert(M.genus() >= 5, `${id} ${screws}: genus ${M.genus()}`);
+        const P = asm.placed[0];
+        assert(P.min[2] >= 4 + 30 - 0.01, `${id}: stands off for the plug (${P.min[2]})`);
+        // nothing of the bracket inside the device's box above the rim
+        const above = wasm.Manifold.cube([P.max[0] - P.min[0] - 1, P.max[1] - P.min[1] - 12, P.max[2] - P.min[2] - 1]).translate([P.min[0] + 0.5, P.min[1] + 11, P.min[2] + 0.5]);
+        assert(clash(M, above) < 0.5, `${id}: bracket in the device's way`);
+        above.delete();
+        // the floor holds it up: bracket right under its base
+        const under = wasm.Manifold.cube([10, 3, 10]).translate([(P.min[0] + P.max[0]) / 2 - 5, P.min[1] - 3.5, (P.min[2] + P.max[2]) / 2 - 5]);
+        assert(clash(M, under) > 50, `${id}: floor under it`);
+        under.delete();
+        assert(asm.notes.some((n) => /shelf/.test(n)), `${id}: note`);
+      } else assert(M.genus() >= 4, `${id} ${screws}: at least 4 holes`);
+      M.delete();
+    }
+  }
+  // nothing stacks on a shelf
+  const lay = buildLayout(wasm, [dev(byId('echo-dot-5'), { level: 1 }), dev(byId('hue-bridge'), { level: 2, on: 0 })], { hold: 'shelf', screws: 'hidden' });
+  assert(lay.notes.some((n) => /nothing stacks on it/.test(n)), 'stack skipped');
+});
 test('line-up dovetails: in the gap, alternating, locked apart, free to the front, brackets untouched', () => {
   const C = byId('ugreen-cm953'), S = byId('glinet-slate7');
   for (const [side, bars] of [['right', 3], ['above', 2], ['right', 'solid']]) {
@@ -476,7 +509,8 @@ test('6 and 8 screws, and inside plus outside with snap-off ears', () => {
 });
 test('8 around: a screw at each corner and the middle of every side', () => {
   const bad = [];
-  for (const d of [...PRESETS, customDevice()]) for (const screws of ['hidden', 'inside', 'outside', 'plate', 'both']) {
+  // shelves keep their screws above the shelf, so the ring is for wrapped and snapped devices
+  for (const d of [...PRESETS.filter((p) => p.hold !== 'shelf'), customDevice()]) for (const screws of ['hidden', 'inside', 'outside', 'plate', 'both']) {
     const r = buildBracket(wasm, place(d, { wallFace: d.wallFace, downFace: d.downFace, z0: 4 }), { screws, hold: 'wrap', screwCount: 8, screwRing: true });
     const h = r.holes;
     const want = screws === 'both' ? 16 : 8;

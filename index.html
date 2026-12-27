@@ -169,7 +169,11 @@
           <legend>Holding (first device)</legend>
           <label><input type="radio" name="hold" value="wrap" checked> Full wrap (slides in from the top)</label>
           <label><input type="radio" name="hold" value="snap"> Snap in</label>
+          <label><input type="radio" name="hold" value="shelf"> On a shelf (lifts out from the top)</label>
         </fieldset>
+        <label id="plug-room-row" hidden>Room behind for the plug <output id="o-plug-room">30 mm</output>
+          <input id="plug-room" type="range" min="0" max="60" step="1" value="30">
+        </label>
         <label class="wall-only">How many screws
           <select id="screw-count" class="mk-input">
             <option value="4">4</option>

@@ -48,9 +48,24 @@ presetSel.addEventListener('change', () => {
   state.device = p ? cloneDevice(p) : customDevice();
   state.wallFace = state.device.wallFace;
   state.downFace = state.device.downFace;
+  setHold(state.device.hold ?? 'wrap');
   fillDevice();
   schedule();
 });
+/** @param {string} v */
+function setHold(v) {
+  const el = /** @type {HTMLInputElement | null} */ (document.querySelector(`input[name=hold][value=${v}]`));
+  if (el) el.checked = true;
+  showPlugRoom();
+}
+function showPlugRoom() {
+  const any = /** @type {HTMLInputElement} */ (document.querySelector('input[name=hold]:checked')).value === 'shelf' || state.items.some((/** @type {any} */ it) => it.kind === 'device' && it.hold === 'shelf');
+  $('plug-room-row').hidden = !any;
+}
+{
+  const inp = /** @type {HTMLInputElement} */ ($('plug-room'));
+  inp.addEventListener('input', () => { $('o-plug-room').textContent = `${inp.value} mm`; schedule(); });
+}
 
 for (const k of /** @type {const} */ (['w', 'd', 'h'])) {
   const inp = /** @type {HTMLInputElement} */ ($('size-' + k));
@@ -377,6 +392,7 @@ function renderItems() {
         it.device = p ? cloneDevice(p) : customDevice();
         it.wallFace = it.device.wallFace;
         it.downFace = it.device.downFace;
+        it.hold = it.device.hold;
       }
       renderItems();
       schedule();
@@ -414,7 +430,7 @@ function renderItems() {
         own.append(selectRow('Screws', [['hidden', 'Hidden, on bars'], ['inside', 'Round ears inside'], ['outside', 'Ears outside'], ['plate', 'Solid plate past it'], ['both', 'Inside and outside (snap-off ears)']], it.screws ?? 'hidden', (v) => { it.screws = v; renderItems(); schedule(); }));
         own.append(selectRow('How many screws', [['4', '4'], ['6', '6 (3 down each side)'], ['8', '8 (4 down each side)'], ['8ring', '8 around']], it.screwRing ? '8ring' : String(it.screwCount ?? 4), (v) => { it.screwCount = parseInt(v, 10); it.screwRing = v === '8ring'; schedule(); }));
       }
-      own.append(selectRow('Holding', [['wrap', 'Full wrap (slides in)'], ['snap', 'Snap in']], it.hold ?? 'wrap', (v) => { it.hold = v; schedule(); }));
+      own.append(selectRow('Holding', [['wrap', 'Full wrap (slides in)'], ['snap', 'Snap in'], ['shelf', 'On a shelf (lifts out)']], it.hold ?? 'wrap', (v) => { it.hold = v; showPlugRoom(); renderItems(); schedule(); }));
       if (it.level === 1 && mountSel.value === 'wall' && (it.screws === 'outside' || it.screws === 'plate' || it.screws === 'both')) {
         own.append(selectRow('Ears or plate on', [['y', 'Top and bottom'], ['x', 'Left and right'], ['top', 'Top only']], it.earAxis ?? 'y', (v) => { it.earAxis = v; schedule(); }));
       }
@@ -484,6 +500,7 @@ function faceLabelFor(d, f) {
 const screwSel = /** @type {HTMLSelectElement} */ ($('screw'));
 for (const [k, s] of Object.entries(SCREWS)) screwSel.add(new Option(s.label, k));
 screwSel.addEventListener('change', () => { state.screw = screwSel.value; schedule(); });
+for (const el of document.querySelectorAll('input[name=hold]')) el.addEventListener('change', () => showPlugRoom());
 for (const el of document.querySelectorAll('input[name=screws], input[name=hold], #ear-axis, #vent-windows, #screw-count, #keyhole-dir')) el.addEventListener('change', schedule);
 $('hole-type').addEventListener('change', () => { showKeyholeDir(); schedule(); });
 function showKeyholeDir() {
@@ -543,6 +560,7 @@ function options() {
     split: /** @type {HTMLSelectElement} */ ($('split')).value,
     ballMake: /** @type {HTMLInputElement} */ ($('ball-make')).checked,
     ballBase: /** @type {HTMLSelectElement} */ ($('ball-base')).value,
+    plugRoom: num('plug-room'),
     mountPattern: patternsText(/** @type {HTMLSelectElement} */ ($('mount-pattern')).value).filter((p, _, all) => mountSel.value !== 'monitor' || p === Math.max(...all)),
     standoffs: { tl: num('so-tl'), tr: num('so-tr'), bl: num('so-bl'), br: num('so-br') },
   };
@@ -635,7 +653,9 @@ function showResult(asm, o) {
   asm.placed.forEach((placed, i) => {
     /** @type {Record<string, string[]>} */
     const by = {};
-    for (const z of placed.zones) (by[z.kind] ??= []).push(SIDE_LABEL[z.side]);
+    // standing off the wall (on a shelf or on posts), plugs in its back have room behind it
+    const off = placed.min[2] > parseFloat(/** @type {HTMLInputElement} */ ($('plate')).value) + 4;
+    for (const z of placed.zones) (by[z.kind] ??= []).push(off && z.side === 'wall' ? 'into the room behind it' : SIDE_LABEL[z.side]);
     const parts = [];
     if (by.ports || by.power) parts.push(`cables exit ${[...new Set([...(by.ports ?? []), ...(by.power ?? [])])].join(' and ')}`);
     if (by.antenna) parts.push(`antennas ${[...new Set(by.antenna)].join(' and ')}`);
@@ -643,7 +663,7 @@ function showResult(asm, o) {
     const who = asm.placed.length > 1 ? `${shortOf(placed.device)}: ` : '';
     if (parts.length) li('ok', who + (parts.join('; ') + '. Those sides are left open.').replace(/^./, (c) => (who ? c : c.toUpperCase())));
     if (!placed.device.sizeConfirmed) li('warn', `${placed.device.name}: the size isn’t confirmed by the maker, so measure it before printing.`);
-    if (placed.zones.some((z) => z.side === 'wall' && z.kind !== 'vent')) li('warn', `${who}something other than vents is on the face against the wall.`);
+    if (placed.zones.some((z) => z.side === 'wall' && z.kind !== 'vent' && !(off && (z.kind === 'ports' || z.kind === 'power' || z.kind === 'button')))) li('warn', `${who}something other than vents is on the face against the wall.`);
     if (placed.zones.some((z) => z.side === 'out' && (z.kind === 'ports' || z.kind === 'power'))) li('wip', `${who}ports face out from the wall, so cables stick straight out.`);
   });
   const sc = SCREWS[/** @type {keyof typeof SCREWS} */ (state.screw)];
@@ -714,11 +734,13 @@ function restoreState(d) {
     const el = /** @type {HTMLInputElement | null} */ (document.querySelector(`input[name=${n}][value=${d[n]}]`));
     if (el) el.checked = true;
   }
+  showPlugRoom();
 }
 const hot = /** @type {any} */ (window).claude?.hot;
 try { hot?.snapshot?.(snapshotState); } catch { /* not in an artifact */ }
 
 // ---------- start
+setHold(state.device.hold ?? 'wrap');
 fillDevice();
 showMount();
 renderItems();
