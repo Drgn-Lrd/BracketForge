@@ -660,11 +660,26 @@ export function buildBracket(wasm, placed, options = {}) {
 
     // standing off the wall for plugs in its back: posts in the corners carry the device's back, the plugs go between them
     const standOff = P.min[2] - o.fit - o.plate;
+    /** @type {any[]} the cord grooves, cut from the bars and tabs under the device too */
+    const cordCuts = [];
     if (!shelf && standOff > 3) {
       const S = 9;
       const wallZones = P.zones.filter((z) => z.side === 'wall');
+      // the cord runs from a plug in the back down a groove in the plate and out through a slot in the bottom wall
+      // (or out the open sides)
+      /** @type {number[][]} */
+      const cords = [];
+      for (const z of wallZones) {
+        if (z.kind !== 'ports' && z.kind !== 'power') continue;
+        const c = (z.min[0] + z.max[0]) / 2, half = Math.max(7, (z.max[0] - z.min[0]) / 2 + o.margin);
+        cords.push([c - half, Math.min(oy0, py0) - 1, c + half, z.max[1] + o.margin]);
+        cordCuts.push(box([c - half, Math.min(oy0, py0) - 1, Math.max(1.5, o.plate - 2)], [c + half, z.max[1] + o.margin, P.min[2] - o.fit + EPS]));
+        cut.push(cordCuts[cordCuts.length - 1]);
+      }
+      if (cords.length) notes.push('The cord runs down a groove in the plate and out through the slot in the bottom, or out either side.');
       const clear = (/** @type {number} */ x0, /** @type {number} */ y0, /** @type {number} */ x1, /** @type {number} */ y1) =>
-        !wallZones.some((z) => x0 < z.max[0] + o.margin && x1 > z.min[0] - o.margin && y0 < z.max[1] + o.margin && y1 > z.min[1] - o.margin);
+        !wallZones.some((z) => x0 < z.max[0] + o.margin && x1 > z.min[0] - o.margin && y0 < z.max[1] + o.margin && y1 > z.min[1] - o.margin) &&
+        !cords.some((q) => x0 < q[2] && x1 > q[0] && y0 < q[3] && y1 > q[1]);
       const spots = [[cx0, cy0], [cx1 - S, cy0], [cx0, cy1 - S], [cx1 - S, cy1 - S], [(cx0 + cx1 - S) / 2, cy0], [(cx0 + cx1 - S) / 2, cy1 - S], [cx0, (cy0 + cy1 - S) / 2], [cx1 - S, (cy0 + cy1 - S) / 2]];
       let n = 0;
       for (const [x, y] of spots) {
@@ -705,6 +720,7 @@ export function buildBracket(wasm, placed, options = {}) {
       let t = keep(Manifold.union(tabs));
       const hc = [];
       for (const [x, y] of [...barHoles, ...insideTabs]) hc.push(...holeCuts(x, y, 0, false));
+      hc.push(...cordCuts);
       t = keep(t.subtract(keep(Manifold.union(hc))));
       part = keep(part.add(t));
     }

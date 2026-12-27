@@ -378,6 +378,15 @@ test('Hue and Echo presets: round and wedge devices sit on a shelf with room for
         under.delete();
         assert(asm.notes.some((n) => /shelf/.test(n)), `${id}: note`);
       } else assert(M.genus() >= 4, `${id} ${screws}: at least 4 holes`);
+      if (id === 'echo-hub') {
+        // short posts, and a 4 mm cord from behind it gets out through the bottom
+        const P = asm.placed[0];
+        assert(P.min[2] - 4 < 7, `hub stands ${P.min[2] - 4} mm off the plate`);
+        const c = (P.min[0] + P.max[0]) / 2;
+        const cord = wasm.Manifold.cylinder(60, 2, 2, 24).rotate([90, 0, 0]).translate([c, P.min[1] + 30, 5]);
+        assert(clash(M, cord) < 0.05, `hub ${screws}: cord path blocked`);
+        cord.delete();
+      }
       M.delete();
     }
   }
