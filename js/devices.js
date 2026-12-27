@@ -329,7 +329,7 @@ const RAW = [
     size: { w: 202, d: 15, h: 137 },
     sizeSource: 'Amazon’s listed size (8.0 × 5.4 × 0.6 in), from memory; check yours',
     sizeConfirmed: false,
-    note: 'A flat panel made for the wall. The bracket wraps its edges with the screen open; power comes in at the back (its spot is estimated), so it stands just off the plate on short corner posts, like its own bracket, with a slot in the bottom to push the USB-C plug through before you plug it in, or the cord can leave out the side.',
+    note: 'A flat panel made for the wall. The bracket wraps its edges with the screen open; power comes in at the back (its spot is estimated), so it stands just off the plate on short corner posts, like its own bracket, with a notch in the bottom wall to lay the USB-C cord into, or the cord can leave out the side.',
     plugRoom: 6,
     features: [
       { face: 'front', kind: 'screen', from: 4, to: 96, label: 'Screen' },

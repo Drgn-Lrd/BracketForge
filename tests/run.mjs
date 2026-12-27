@@ -386,10 +386,19 @@ test('Hue and Echo presets: round and wedge devices sit on a shelf with room for
         const cord = wasm.Manifold.cylinder(40, 2, 2, 24).rotate([90, 0, 0]).translate([c, P.min[1] + 30, 6.5]);
         assert(clash(M, cord) < 0.05, `hub ${screws}: cord path blocked`);
         cord.delete();
-        // a USB-C plug (12 × 7 mm) passes through the bottom wall's slot
-        const plug = wasm.Manifold.cube([12, 9, 7]).translate([c - 6, P.min[1] - 6, 2.2]);
-        assert(clash(M, plug) < 0.05, `hub ${screws}: plug can't pass the slot`);
-        plug.delete();
+        // the notch in the bottom wall is open from the plate up and to the front, without cutting the plate
+        const notch = wasm.Manifold.cube([8, 8, 40]).translate([c - 4, P.min[1] - 7, 4.2]);
+        assert(clash(M, notch) < 0.05, `hub ${screws}: something in the notch`);
+        notch.delete();
+        const plateUnder = wasm.Manifold.cube([8, 3, 3]).translate([c - 4, P.min[1] - 3.2, 0.5]);
+        if (screws !== 'hidden') assert(clash(M, plateUnder) > 50, `hub ${screws}: the notch cut into the plate`);
+        plateUnder.delete();
+        // posts stand in all four corners, so it slides in square
+        for (const [x, y] of [[P.min[0] + 3, P.min[1] + 3], [P.max[0] - 3, P.min[1] + 3], [P.min[0] + 3, P.max[1] - 3], [P.max[0] - 3, P.max[1] - 3]]) {
+          const q = wasm.Manifold.cube([2, 2, 2]).translate([x - 1, y - 1, 6]);
+          assert(clash(M, q) > 7, `hub ${screws}: no post at the corner ${x.toFixed(0)}, ${y.toFixed(0)}`);
+          q.delete();
+        }
         // nothing cut into the top bar
         const top = asm.parts[0]; void top;
         // posts stay clear of every screw hole
