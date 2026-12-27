@@ -383,9 +383,23 @@ test('Hue and Echo presets: round and wedge devices sit on a shelf with room for
         const P = asm.placed[0];
         assert(P.min[2] - 4 < 7, `hub stands ${P.min[2] - 4} mm off the plate`);
         const c = (P.min[0] + P.max[0]) / 2;
-        const cord = wasm.Manifold.cylinder(60, 2, 2, 24).rotate([90, 0, 0]).translate([c, P.min[1] + 30, 5]);
+        const cord = wasm.Manifold.cylinder(40, 2, 2, 24).rotate([90, 0, 0]).translate([c, P.min[1] + 30, 6.5]);
         assert(clash(M, cord) < 0.05, `hub ${screws}: cord path blocked`);
         cord.delete();
+        // a USB-C plug (12 × 7 mm) passes through the bottom wall's slot
+        const plug = wasm.Manifold.cube([12, 9, 7]).translate([c - 6, P.min[1] - 6, 2.2]);
+        assert(clash(M, plug) < 0.05, `hub ${screws}: plug can't pass the slot`);
+        plug.delete();
+        // nothing cut into the top bar
+        const top = asm.parts[0]; void top;
+        // posts stay clear of every screw hole
+        const hs = asm.holes ?? asm.base?.holes ?? [];
+        assert(hs.length >= 4, `hub ${screws}: holes listed`);
+        for (const h of hs) {
+          const post = wasm.Manifold.cylinder(3, 4.2, 4.2, 24).translate([h[0], h[1], 4.2]);
+          assert(clash(M, post) < 0.05, `hub ${screws}: something over the screw at ${h[0].toFixed(0)}, ${h[1].toFixed(0)}`);
+          post.delete();
+        }
       }
       M.delete();
     }

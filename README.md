@@ -18,7 +18,7 @@ It runs entirely in your browser: nothing is uploaded.
 - **On a shelf:** round speakers, the Hue Bridge Pro and the Echo Show wedges sit on a shelf with a low rim (round
   ones get a rim that follows the circle with a 45° point at the front; boxy ones get 45° stops at the front corners),
   braces underneath, room behind for the plug (30 mm by default) and a slot in the shelf for the cord. Their screws
-  go above the shelf. A flat panel with a plug in its back (Echo Hub) stands just off the plate on short corner posts instead, with a groove in the plate and a slot in the bottom for the cord.
+  go above the shelf. A flat panel with a plug in its back (Echo Hub) stands just off the plate on short corner posts instead, with a slot in the bottom wall big enough to push a USB-C plug through. The posts stay clear of the screw holes.
 - **Screws (4 in every style):** hidden under the device on an open frame with two solid bars joining the screw
   holes; round mouse-ear pads inside, under the device, on an open frame; small round ears outside at the corners; or a solid plate that reaches past the device, with slotted
   holes for leveling. Ears and the plate go top and bottom by default, or left and right, or top only (2 screws).

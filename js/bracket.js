@@ -665,24 +665,38 @@ export function buildBracket(wasm, placed, options = {}) {
     if (!shelf && standOff > 3) {
       const S = 9;
       const wallZones = P.zones.filter((z) => z.side === 'wall');
-      // the cord runs from a plug in the back down a groove in the plate and out through a slot in the bottom wall
-      // (or out the open sides)
+      // the cord runs down behind the device and out through a slot in the bottom wall (or out the open sides); the
+      // slot is just big enough to pass a USB-C plug through before it goes in the device
       /** @type {number[][]} */
       const cords = [];
       for (const z of wallZones) {
         if (z.kind !== 'ports' && z.kind !== 'power') continue;
-        const c = (z.min[0] + z.max[0]) / 2, half = Math.max(7, (z.max[0] - z.min[0]) / 2 + o.margin);
-        cords.push([c - half, Math.min(oy0, py0) - 1, c + half, z.max[1] + o.margin]);
-        cordCuts.push(box([c - half, Math.min(oy0, py0) - 1, Math.max(1.5, o.plate - 2)], [c + half, z.max[1] + o.margin, P.min[2] - o.fit + EPS]));
+        const c = (z.min[0] + z.max[0]) / 2, half = 7.5;
+        cords.push([c - half, oy0 - 1, c + half, (z.min[1] + z.max[1]) / 2]);
+        cordCuts.push(box([c - half, Math.min(oy0, py0) - 1, Math.max(1.5, o.plate - 2.5)], [c + half, cy0 + 4, P.min[2] - o.fit + EPS]));
         cut.push(cordCuts[cordCuts.length - 1]);
       }
-      if (cords.length) notes.push('The cord runs down a groove in the plate and out through the slot in the bottom, or out either side.');
+      if (cords.length) notes.push('Push the cord’s plug through the slot in the bottom, plug it into the device, then slide the device in; the cord can also leave out either side.');
+      // a post keeps clear of the ports, the cord's way down and every screw hole and its head
+      const headR = kh ? khSpan / 2 + 2 : Math.max(o.headD, o.screwD + 3) / 2 + 1.5;
       const clear = (/** @type {number} */ x0, /** @type {number} */ y0, /** @type {number} */ x1, /** @type {number} */ y1) =>
         !wallZones.some((z) => x0 < z.max[0] + o.margin && x1 > z.min[0] - o.margin && y0 < z.max[1] + o.margin && y1 > z.min[1] - o.margin) &&
-        !cords.some((q) => x0 < q[2] && x1 > q[0] && y0 < q[3] && y1 > q[1]);
-      const spots = [[cx0, cy0], [cx1 - S, cy0], [cx0, cy1 - S], [cx1 - S, cy1 - S], [(cx0 + cx1 - S) / 2, cy0], [(cx0 + cx1 - S) / 2, cy1 - S], [cx0, (cy0 + cy1 - S) / 2], [cx1 - S, (cy0 + cy1 - S) / 2]];
+        !cords.some((q) => x0 < q[2] && x1 > q[0] && y0 < q[3] && y1 > q[1]) &&
+        !holes.some(([hx, hy]) => hx > x0 - headR && hx < x1 + headR && hy > y0 - headR && hy < y1 + headR);
+      // each corner post slides in along the long side until it's clear; the middles of the sides are the fallback
+      const alongX = cx1 - cx0 >= cy1 - cy0;
+      const slide = (/** @type {number} */ x, /** @type {number} */ y) => {
+        for (let t = 0; t <= 45; t += 1.5) {
+          const sx = alongX ? (x <= cx0 ? x + t : x - t) : x, sy = alongX ? y : (y <= cy0 ? y + t : y - t);
+          if (clear(sx, sy, sx + S, sy + S)) return [sx, sy];
+        }
+        return null;
+      };
+      const spots = [slide(cx0, cy0), slide(cx1 - S, cy0), slide(cx0, cy1 - S), slide(cx1 - S, cy1 - S), [(cx0 + cx1 - S) / 2, cy0], [(cx0 + cx1 - S) / 2, cy1 - S], [cx0, (cy0 + cy1 - S) / 2], [cx1 - S, (cy0 + cy1 - S) / 2]];
       let n = 0;
-      for (const [x, y] of spots) {
+      for (const sp of spots) {
+        if (!sp) continue;
+        const [x, y] = sp;
         if (n >= 4 || !clear(x, y, x + S, y + S)) continue;
         late.push(box([x - EPS - (x <= cx0 ? o.wall : 0), y - EPS - (y <= cy0 ? o.wall : 0), 0], [x + S + EPS + (x >= cx1 - S ? o.wall : 0), y + S + EPS + (y >= cy1 - S ? o.wall : 0), o.plate + standOff]));
         n++;
