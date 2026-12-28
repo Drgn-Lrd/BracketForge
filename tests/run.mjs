@@ -44,7 +44,14 @@ for (const dev of devices) {
         if (dev.size.w < 200) assert(sx <= 270 && sy <= 270, `too big for the bed: ${sx.toFixed(1)} x ${sy.toFixed(1)}`);
         assert(r.holes.length >= 4 || (screws === 'outside' && (dev.size.d < 45 || dev.size.w < 45)), `only ${r.holes.length} screws`);
         // the device fits: no material inside its own box
-        const inside = materialIn(r, P.min.map((v, k) => v + (k === 2 ? 0.05 : 0.05)), P.max.map((v) => v - 0.05));
+        // a round device lying flat on the wall fills a cylinder, not its box
+        const roundFlat = dev.shape === 'puck' && (dev.wallFace === 'bottom' || dev.wallFace === 'top');
+        const inside = roundFlat ? (() => {
+          const me = new wasm.Mesh({ numProp: 3, vertProperties: r.positions, triVerts: r.indices }); me.merge();
+          const m = new wasm.Manifold(me);
+          const cyl = wasm.Manifold.cylinder(P.max[2] - P.min[2] - 0.1, dev.size.w / 2 - 0.05, dev.size.w / 2 - 0.05, 96).translate([(P.min[0] + P.max[0]) / 2, (P.min[1] + P.max[1]) / 2, P.min[2] + 0.05]);
+          const v = m.intersect(cyl).volume(); m.delete(); cyl.delete(); return v;
+        })() : materialIn(r, P.min.map((v, k) => v + (k === 2 ? 0.05 : 0.05)), P.max.map((v) => v - 0.05));
         assert(inside < 0.5, `material inside the device space: ${inside.toFixed(2)} mm3`);
         // every perimeter feature has a clear path straight out (snap arms may stand over vents, and say so)
         const armsOverVents = r.notes.some((n) => /over part of the side vents|Wide holders rise from the plate/.test(n));
@@ -68,7 +75,9 @@ for (const dev of devices) {
         const low = band(P.min[1] - 1, P.min[1] + h * 0.35), high = band(P.max[1] - h * 0.35, P.max[1] + 1);
         assert(low > 1, 'nothing holds the lower part of the device');
         if (hold === 'snap') assert(high > 1, 'nothing holds the upper part of the device');
-        else assert(high > 1 || P.zones.some((z) => z.side === 'up'), 'nothing holds the upper part of the device');
+        // a round cradle that slides in holds the lower half all round, with the lips up to the middle: it can only
+        // lift out upward, and the lips stop the top tipping forward
+        else assert(high > 1 || P.zones.some((z) => z.side === 'up') || roundFlat, 'nothing holds the upper part of the device');
       });
     }
   }
@@ -386,10 +395,13 @@ test('Hue and Echo presets: round and wedge devices sit on a shelf with room for
         const cord = wasm.Manifold.cylinder(40, 2, 2, 24).rotate([90, 0, 0]).translate([c, P.min[1] + 30, 6.5]);
         assert(clash(M, cord) < 0.05, `hub ${screws}: cord path blocked`);
         cord.delete();
-        // the notch in the bottom wall is open from the plate up and to the front, without cutting the plate
-        const notch = wasm.Manifold.cube([8, 8, 40]).translate([c - 4, P.min[1] - 7, 4.2]);
-        assert(clash(M, notch) < 0.05, `hub ${screws}: something in the notch`);
-        notch.delete();
+        // a hole through the bottom wall just bigger than a USB-C plug's end (about 12.4 × 6.5 mm), with wall above it
+        const plug = wasm.Manifold.cube([13, 9, 7.5]).translate([c - 6.5, P.min[1] - 7, 4.4]);
+        assert(clash(M, plug) < 0.05, `hub ${screws}: the plug end doesn't pass the hole`);
+        plug.delete();
+        const above = wasm.Manifold.cube([10, 2, 2]).translate([c - 5, P.min[1] - 2.9, 14]);
+        assert(clash(M, above) > 30, `hub ${screws}: the hole goes up through the wall`);
+        above.delete();
         const plateUnder = wasm.Manifold.cube([8, 3, 3]).translate([c - 4, P.min[1] - 3.2, 0.5]);
         if (screws !== 'hidden') assert(clash(M, plateUnder) > 50, `hub ${screws}: the notch cut into the plate`);
         plateUnder.delete();
@@ -416,6 +428,34 @@ test('Hue and Echo presets: round and wedge devices sit on a shelf with room for
   // nothing stacks on a shelf
   const lay = buildLayout(wasm, [dev(byId('echo-dot-5'), { level: 1 }), dev(byId('hue-bridge'), { level: 2, on: 0 })], { hold: 'shelf', screws: 'hidden' });
   assert(lay.notes.some((n) => /nothing stacks on it/.test(n)), 'stack skipped');
+});
+test('round flat devices lie flat on the wall in a round cradle that slides or snaps in', () => {
+  for (const id of ['hue-bridge-pro', 'echo-dot-2']) {
+    const d = byId(id);
+    assert(d.wallFace === 'bottom', `${id} flat on the wall by default`);
+    for (const hold of ['wrap', 'snap']) for (const screws of ['hidden', 'inside', 'outside', 'plate', 'both']) {
+      const asm = buildLayout(wasm, [dev(d, { level: 1 })], { hold, screws });
+      const p = asm.parts[0];
+      const me = new wasm.Mesh({ numProp: 3, vertProperties: p.positions, triVerts: p.indices }); me.merge();
+      const M = new wasm.Manifold(me); const P = asm.placed[0];
+      const xc = (P.min[0] + P.max[0]) / 2, yc = (P.min[1] + P.max[1]) / 2, r = d.size.w / 2;
+      const puck = wasm.Manifold.cylinder(P.max[2] - P.min[2] - 0.1, r - 0.05, r - 0.05, 96).translate([xc, yc, P.min[2] + 0.05]);
+      assert(clash(M, puck) < 0.05, `${id} ${hold} ${screws}: cradle in the device's way`);
+      puck.delete();
+      assert((asm.base?.holes?.length ?? 0) >= 4 && M.genus() >= 4, `${id} ${hold} ${screws}: 4 screws`);
+      // the ring hugs the lower half, with a lip over the front edge
+      const a = (225 * Math.PI) / 180, at = (rr, z) => wasm.Manifold.cube([1.5, 1.5, 1.5]).translate([xc + rr * Math.cos(a) - 0.75, yc + rr * Math.sin(a) - 0.75, z]);
+      const wallBit = at(r + 1.9, P.min[2] + 5), lipBit = at(r - 1, P.max[2] + 1);
+      assert(clash(M, wallBit) > 2 && clash(M, lipBit) > 2, `${id} ${hold} ${screws}: ring and lip round the lower half`);
+      wallBit.delete(); lipBit.delete();
+      // the top half is open so it slides down in (a snap has its one arm right at the top)
+      const top = wasm.Manifold.cube([2 * r, r - 12, 20]).translate([xc - r, yc + 2, P.min[2]]);
+      if (hold === 'wrap') assert(clash(M, wasm.Manifold.cube([2 * r + 8, r + 8, 20]).translate([xc - r - 4, yc + 1, P.min[2] + 1])) < 0.05, `${id} wrap ${screws}: top half open`);
+      top.delete();
+      assert(asm.notes.some((n) => /round cradle|clicks/.test(n)), `${id} ${hold}: note`);
+      M.delete();
+    }
+  }
 });
 test('line-up dovetails: in the gap, alternating, locked apart, free to the front, brackets untouched', () => {
   const C = byId('ugreen-cm953'), S = byId('glinet-slate7');

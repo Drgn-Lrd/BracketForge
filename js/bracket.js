@@ -129,6 +129,8 @@ export function buildBracket(wasm, placed, options = {}) {
     // for two rows of screws above the rim, even for a short device
     const shelf = o.hold === 'shelf';
     const RIM = 10, FLOOR = o.wall + 1;
+    // a round, flat device lying flat on the wall: a round cradle instead of the box walls
+    const roundOn = !shelf && placed.device.shape === 'puck' && (placed.faceOn.wall === 'top' || placed.faceOn.wall === 'bottom');
     if (shelf && !o.plateRect) oy1 = Math.max(oy1, cy0 + RIM + 50);
 
     // How much of each side must stay open, to choose ear sides and snap sides.
@@ -328,7 +330,15 @@ export function buildBracket(wasm, placed, options = {}) {
     /** @type {number[][]} ears inside: round tabs at the inner corners, under the device */
     const insideTabs = [];
     const tabR = Math.max(8, o.headD / 2 + 3.5, kh ? khSpan / 2 + 2 : 0);
-    if (shelf && (o.screws === 'inside' || o.screws === 'hidden' || o.screws === 'both' || o.screws === 'frame')) {
+    if (roundOn && (o.screws === 'inside' || o.screws === 'hidden' || o.screws === 'both' || o.screws === 'frame')) {
+      // behind the device, evenly round a circle inside its outline, starting on the diagonals
+      const R = placed.device.size.w / 2 + o.fit, hr = kh ? khSpan / 2 + 2 : Math.max(o.headD, o.screwD + 3) / 2 + 1.5;
+      const rh = Math.max(10, R - hr - 3), xm = (cx0 + cx1) / 2, ym = (cy0 + cy1) / 2;
+      for (let k = 0; k < nScrews; k++) {
+        const a = Math.PI / 4 + (k * 2 * Math.PI) / nScrews;
+        holes.push([xm + rh * Math.cos(a), ym + rh * Math.sin(a)]);
+      }
+    } else if (shelf && (o.screws === 'inside' || o.screws === 'hidden' || o.screws === 'both' || o.screws === 'frame')) {
       // behind the device: a row just above the rim and a row near the top, reached before the device goes on
       for (const y of [cy0 + RIM + 10, oy1 - o.wall - 8]) {
         for (const x of spread(...pairAlong(cx0, cx1), perSide, stepX)) holes.push([x, y]);
@@ -352,7 +362,7 @@ export function buildBracket(wasm, placed, options = {}) {
     const bars = [];
     /** @type {number[][]} screws on the bars, under the device */
     const barHoles = [];
-    if (!shelf && (o.screws === 'hidden' || o.screws === 'both')) {
+    if (!shelf && !roundOn && (o.screws === 'hidden' || o.screws === 'both')) {
       const alongX = lenX >= lenY;
       const barW = (khV && alongX) || (khH && !alongX) ? Math.max(o.headD + 8, khSpan + 4) : o.headD + 8;
       const inset = Math.max(barW / 2 + 1, 9);
@@ -433,11 +443,51 @@ export function buildBracket(wasm, placed, options = {}) {
       return [sh, ...braces];
     }
 
+    /**
+     * The round cradle: a wall round the lower half of the device with a lip over its front edge, so it slides down in
+     * from the top. Snapping in, the lips stay only round the bottom and a flexing arm at the top clicks over the edge.
+     * Ports, power and the like on its edge get a gap cut through the ring.
+     */
+    function roundParts() {
+      const R = placed.device.size.w / 2 + o.fit, Ro = R + o.wall;
+      const xc = (cx0 + cx1) / 2, yc = (cy0 + cy1) / 2;
+      const circ = (/** @type {number} */ r) => keep(keep(CrossSection.circle(r, 96)).translate([xc, yc]));
+      const lower = keep(keep(CrossSection.square([2 * Ro + 2, Ro + 1])).translate([xc - Ro - 1, yc - Ro - 1]));
+      const wallCS = keep(keep(circ(Ro).subtract(circ(R))).intersect(lower));
+      let lipArea = lower;
+      if (o.hold !== 'wrap') {
+        // round the bottom only, 50 degrees either side, so the device tilts in under them
+        const pts = [[xc, yc]];
+        for (let i = 0; i <= 20; i++) { const a = -Math.PI / 2 - 0.87 + (1.74 * i) / 20; pts.push([xc + (Ro + 2) * Math.cos(a), yc + (Ro + 2) * Math.sin(a)]); }
+        lipArea = keep(new CrossSection([pts]));
+      }
+      const lipCS = keep(keep(circ(R).subtract(circ(R - o.lip))).intersect(lipArea));
+      let ring = keep(Manifold.union([keep(wallCS.extrude(lipTop)), keep(keep(lipCS.extrude(lipTop - zt)).translate([0, 0, zt]))]));
+      const out = [];
+      if (o.hold !== 'wrap') {
+        // a flexing arm at the top, with a lead-in, where the circle meets the top edge
+        const t = o.wall - 0.6, e = yc + R, s0 = o.snap, a0 = xc - 8, a1 = xc + 8;
+        out.push(box([a0, e, 0], [a1, e + t, lipTop]));
+        const pts = [];
+        for (const a of [a0, a1]) for (const [n, z] of [[e + t, zt], [e - s0, zt], [e - s0, zt + 0.6], [e + t, zt + 0.6 + s0 + 0.6], [e, zt + 0.6 + s0]]) pts.push([a, n, z]);
+        out.push(hull(pts));
+      }
+      const gaps = [];
+      for (const z of P.zones) {
+        if (z.side === 'down' || z.side === 'up') gaps.push(box([z.min[0] - o.margin, z.side === 'down' ? yc - Ro - 1 : yc, o.plate], [z.max[0] + o.margin, z.side === 'down' ? yc : yc + Ro + 1, lipTop + 1]));
+        else if (z.side === 'left' || z.side === 'right') gaps.push(box([z.side === 'left' ? xc - Ro - 1 : xc, z.min[1] - o.margin, o.plate], [z.side === 'left' ? xc : xc + Ro + 1, z.max[1] + o.margin, lipTop + 1]));
+      }
+      if (gaps.length) ring = keep(ring.subtract(keep(Manifold.union(gaps))));
+      return [ring, ...out];
+    }
+
     // ---- walls and lips
     const hold = o.hold;
 
     if (hold === 'shelf') {
       late.push(...shelfParts());
+    } else if (roundOn) {
+      late.push(...roundParts());
     } else if (hold === 'wrap') {
       const body = rbox(ox0, oy0, ox1, oy1, 0, lipTop, 3);
       solids.push(body);
@@ -535,7 +585,9 @@ export function buildBracket(wasm, placed, options = {}) {
 
     // ---- hollow out the pocket
     const cut = [];
-    if (hold === 'wrap') {
+    if (roundOn) {
+      notes.push(hold === 'wrap' ? 'It slides down into the round cradle from the top and rests in its lower half, under the lips.' : 'Tilt its bottom edge in under the lower lips, then press the top in until the arm at the top clicks.');
+    } else if (hold === 'wrap') {
       cut.push(box([cx0, cy0, o.plate], [cx1, cy1, zt]));
       cut.push(box([cx0 + o.lip, cy0 + o.lip, o.plate], [cx1 - o.lip, oy1 + 1, lipTop + 1]));
       // open top: the device slides in from above
@@ -559,7 +611,7 @@ export function buildBracket(wasm, placed, options = {}) {
     const holderVents = new Set();
     /** @type {Record<string, number[][]>} openings along each side, cut once merged */
     const spans = { left: [], right: [], down: [], up: [] };
-    for (const z of shelf ? [] : P.zones) {
+    for (const z of shelf || roundOn ? [] : P.zones) {
       const vert = z.side === 'left' || z.side === 'right';
       if (vert || z.side === 'down' || z.side === 'up') {
         const lo = vert ? cy0 : cx0, hi = vert ? cy1 : cx1;
@@ -600,7 +652,7 @@ export function buildBracket(wasm, placed, options = {}) {
     }
     // A wrap only needs the bottom and a holder at the top of each side: the rest of each side is left open, so
     // the device isn't boxed in. The top holder sits right below an antenna's spot when there is one.
-    if (hold === 'wrap') {
+    if (hold === 'wrap' && !roundOn) {
       for (const side of /** @type {const} */ (['left', 'right'])) {
         let b = cy1 - END_WALL;
         for (const az of P.zones) {
@@ -662,7 +714,7 @@ export function buildBracket(wasm, placed, options = {}) {
     }
     for (const [x0, y0, x1, y1] of o.windows ?? []) cut.push(box([x0, y0, -1], [x1, y1, o.plate + 1]));
     const ledge = 4;
-    if (!shelf && (o.screws === 'inside' || o.screws === 'hidden' || o.screws === 'both' || o.screws === 'frame') && cx1 - cx0 > 2 * ledge + 10 && cy1 - cy0 > 2 * ledge + 10) {
+    if (!shelf && !roundOn && (o.screws === 'inside' || o.screws === 'hidden' || o.screws === 'both' || o.screws === 'frame') && cx1 - cx0 > 2 * ledge + 10 && cy1 - cy0 > 2 * ledge + 10) {
       cut.push(box([cx0 + ledge, cy0 + ledge, -1], [cx1 - ledge, cy1 - ledge, o.plate + 1]));
     }
 
@@ -673,18 +725,18 @@ export function buildBracket(wasm, placed, options = {}) {
     if (!shelf && standOff > 3) {
       const S = POST;
       const wallZones = P.zones.filter((z) => z.side === 'wall');
-      // the cord drops out through a notch in the bottom wall, open from the plate up and to the front, so it lays in
-      // from the front with nothing in its way (or the cord leaves out either side)
+      // the cord goes out through a hole in the bottom wall just bigger than a USB-C plug's end: push the plug through
+      // first, plug it into the device, then slide the device in (or the cord leaves out either side)
       /** @type {number[][]} */
       const cords = [];
       for (const z of wallZones) {
         if (z.kind !== 'ports' && z.kind !== 'power') continue;
-        const c = (z.min[0] + z.max[0]) / 2, half = 4.5;
+        const c = (z.min[0] + z.max[0]) / 2, half = 7;
         cords.push([c - half, oy0 - 1, c + half, cy0 + 1]);
-        cordCuts.push(box([c - half, oy0 - 1, o.plate], [c + half, cy0 + 1, lipTop + 2]));
+        cordCuts.push(box([c - half, oy0 - 1, o.plate], [c + half, cy0 + 1, Math.min(o.plate + 8.5, lipTop - 1.5)]));
         cut.push(cordCuts[cordCuts.length - 1]);
       }
-      if (cords.length) notes.push('Lay the cord into the notch in the bottom wall, plug it into the device, then slide the device in; the cord can also leave out either side.');
+      if (cords.length) notes.push('Push the cord’s plug end through the hole in the bottom wall (14 × 8.5 mm), plug it into the device, then slide the device in; the cord can also leave out either side.');
       // posts sit in the corners so the device slides in square; the screws under the device keep clear of them
       const clear = (/** @type {number} */ x0, /** @type {number} */ y0, /** @type {number} */ x1, /** @type {number} */ y1) =>
         !wallZones.some((z) => x0 < z.max[0] + o.margin && x1 > z.min[0] - o.margin && y0 < z.max[1] + o.margin && y1 > z.min[1] - o.margin) &&
